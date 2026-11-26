@@ -1,0 +1,1129 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Birdsong ID</title>
+<link rel="icon" type="image/png" href="icons/icon-192.png">
+<link rel="apple-touch-icon" href="icons/icon-180.png">
+<link rel="manifest" href="manifest.webmanifest">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="Birdsong ID">
+<meta name="apple-mobile-web-app-status-bar-style" content="default">
+<meta name="theme-color" content="#ECEFE8" media="(prefers-color-scheme: light)">
+<meta name="theme-color" content="#0E1B1E" media="(prefers-color-scheme: dark)">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wght@12..96,500;12..96,700;12..96,800&family=IBM+Plex+Mono:wght@400;500&family=Instrument+Sans:ital,wght@0,400;0,500;0,600;1,400&display=swap" rel="stylesheet">
+<style>
+:root {
+  /* Layout idea: one column that reads like an annotated field sonogram.
+     The sonogram and every species row share a single time axis, so each
+     bird's row shows when it sang directly under the sound it made. */
+  --paper: #ECEFE8;
+  --surface: #F8F9F4;
+  --ink: #13262A;
+  --muted: #586A6A;
+  --line: #C9D2CA;
+  --accent: #1B5BB8;
+  --accent-ink: #FFFFFF;
+  --song: #E9AE12;
+  --bad: #B3362B;
+  --night: #0A1417;
+  --night-ink: #D7E2DD;
+  --display: "Bricolage Grotesque", "Arial Narrow", "Helvetica Neue", Arial, sans-serif;
+  --body: "Instrument Sans", "Helvetica Neue", Helvetica, Arial, sans-serif;
+  --mono: "IBM Plex Mono", ui-monospace, "SF Mono", Menlo, Consolas, monospace;
+  color-scheme: light;
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    --paper: #0E1B1E;
+    --surface: #152629;
+    --ink: #E5ECE6;
+    --muted: #93A5A3;
+    --line: #2A3D41;
+    --accent: #86B6FF;
+    --accent-ink: #0B1A2C;
+    --song: #F2B824;
+    --bad: #F08A7E;
+    --night: #071012;
+    --night-ink: #D7E2DD;
+    color-scheme: dark;
+  }
+}
+:root[data-theme="dark"] {
+  --paper: #0E1B1E;
+  --surface: #152629;
+  --ink: #E5ECE6;
+  --muted: #93A5A3;
+  --line: #2A3D41;
+  --accent: #86B6FF;
+  --accent-ink: #0B1A2C;
+  --song: #F2B824;
+  --bad: #F08A7E;
+  --night: #071012;
+  --night-ink: #D7E2DD;
+  color-scheme: dark;
+}
+
+* { box-sizing: border-box; }
+html { -webkit-text-size-adjust: 100%; }
+body {
+  margin: 0;
+  background: var(--paper);
+  color: var(--ink);
+  font: 400 16px/1.5 var(--body);
+}
+button, select, input { font: inherit; color: inherit; }
+[hidden] { display: none !important; }
+:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+
+.page {
+  max-width: 680px;
+  margin: 0 auto;
+  padding: max(20px, env(safe-area-inset-top)) max(16px, env(safe-area-inset-right)) max(48px, calc(24px + env(safe-area-inset-bottom))) max(16px, env(safe-area-inset-left));
+  display: flex;
+  flex-direction: column;
+  gap: 20px;
+}
+
+/* ---------- masthead ---------- */
+.mast { display: flex; align-items: flex-end; justify-content: space-between; gap: 12px; flex-wrap: wrap; }
+.mast h1 {
+  margin: 0;
+  font: 800 clamp(34px, 10vw, 52px)/0.92 var(--display);
+  letter-spacing: -0.035em;
+  font-stretch: 85%;
+}
+.mast h1 span { color: var(--accent); }
+.status {
+  display: inline-flex; align-items: center; gap: 8px;
+  font: 500 12px/1 var(--mono);
+  letter-spacing: 0.02em;
+  padding: 7px 10px;
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  background: var(--surface);
+  white-space: nowrap;
+}
+.status i { width: 8px; height: 8px; border-radius: 50%; background: var(--muted); flex: none; }
+.status[data-state="busy"] i { background: var(--song); animation: pulse 1.1s ease-in-out infinite; }
+.status[data-state="ok"] i { background: #2E9B6B; }
+.status[data-state="live"] i { background: var(--bad); animation: pulse 1.1s ease-in-out infinite; }
+.status[data-state="bad"] i { background: var(--bad); }
+@keyframes pulse { 50% { opacity: 0.25; } }
+.lede { margin: 0; color: var(--muted); max-width: 46ch; text-wrap: balance; }
+
+/* ---------- sonogram stage ---------- */
+.stage { background: var(--night); color: var(--night-ink); border-radius: 14px; overflow: hidden; }
+.stage-bar { display: flex; align-items: center; gap: 12px; padding: 12px 14px; }
+.round {
+  flex: none; width: 44px; height: 44px; border-radius: 50%;
+  border: 0; background: var(--song); color: #1A1300; cursor: pointer;
+  display: grid; place-items: center;
+}
+.round:disabled { opacity: 0.4; cursor: default; }
+.round svg { width: 18px; height: 18px; fill: currentColor; }
+.clip { min-width: 0; flex: 1; }
+.clip-kind { margin: 0; font: 500 11px/1.3 var(--mono); letter-spacing: 0.08em; text-transform: uppercase; color: #8FA6A3; }
+.clip-name { margin: 2px 0 0; font: 500 15px/1.3 var(--body); overflow-wrap: anywhere; }
+.clock { font: 400 13px/1 var(--mono); font-variant-numeric: tabular-nums; color: #8FA6A3; white-space: nowrap; }
+.sono { position: relative; height: 172px; cursor: pointer; touch-action: manipulation; }
+.sono canvas { position: absolute; inset: 0; width: 100%; height: 100%; display: block; }
+.khz { position: absolute; inset: 0; pointer-events: none; }
+.khz span {
+  position: absolute; left: 6px; transform: translateY(50%);
+  font: 400 10px/1 var(--mono); color: rgba(215, 226, 221, 0.72);
+  text-shadow: 0 0 3px #000;
+}
+.playhead { position: absolute; top: 0; bottom: 0; width: 2px; margin-left: -1px; background: #FFF6CF; pointer-events: none; display: none; }
+.playing .playhead { display: block; }
+.ticks { position: relative; height: 24px; font: 400 11px/24px var(--mono); font-variant-numeric: tabular-nums; color: #8FA6A3; }
+.ticks span { position: absolute; top: 0; transform: translateX(-50%); }
+.ticks span:first-child { transform: none; padding-left: 6px; }
+.ticks span.end { transform: translateX(-100%); padding-right: 6px; }
+@media (min-width: 560px) { .sono { height: 220px; } }
+
+/* ---------- actions ---------- */
+.actions { display: flex; gap: 10px; flex-wrap: wrap; }
+.btn {
+  flex: 1 1 180px;
+  display: inline-flex; align-items: center; justify-content: center; gap: 8px;
+  min-height: 50px; padding: 0 18px;
+  border-radius: 12px; border: 1.5px solid var(--ink);
+  background: transparent; color: var(--ink);
+  font: 600 16px/1 var(--body); cursor: pointer; text-align: center;
+}
+.btn.primary { background: var(--ink); color: var(--paper); }
+.btn.stop { border-color: var(--bad); color: var(--bad); }
+.btn svg { width: 18px; height: 18px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+.sr-file { position: absolute; width: 1px; height: 1px; opacity: 0; overflow: hidden; }
+.sr-file:focus-visible + label { outline: 2px solid var(--accent); outline-offset: 2px; }
+.hint { margin: 0; font-size: 14px; color: var(--muted); }
+.hint.bad { color: var(--bad); }
+body.drag .stage { outline: 2px dashed var(--song); outline-offset: 3px; }
+
+/* ---------- settings ---------- */
+.settings {
+  display: grid; grid-template-columns: 1fr 1fr; gap: 14px 16px;
+  padding: 14px; border: 1px solid var(--line); border-radius: 12px; background: var(--surface);
+}
+.field { display: flex; flex-direction: column; gap: 6px; min-width: 0; }
+.field > label, .field > .lab { font: 500 11px/1.3 var(--mono); letter-spacing: 0.08em; text-transform: uppercase; color: var(--muted); }
+.field select, .field input[type="number"] {
+  width: 100%; min-height: 42px; padding: 0 10px;
+  border: 1px solid var(--line); border-radius: 8px; background: var(--paper);
+}
+.field input[type="range"] { width: 100%; min-height: 42px; accent-color: var(--accent); }
+.field .lab output { color: var(--ink); font-variant-numeric: tabular-nums; }
+.coords { grid-column: 1 / -1; display: flex; gap: 8px; align-items: flex-end; flex-wrap: wrap; }
+.coords .field { flex: 1 1 110px; }
+.coords button { min-height: 42px; padding: 0 16px; border-radius: 8px; border: 1.5px solid var(--ink); background: transparent; font-weight: 600; cursor: pointer; }
+.place-note { grid-column: 1 / -1; margin: 0; font-size: 14px; color: var(--muted); }
+@media (max-width: 420px) { .settings { grid-template-columns: 1fr; } }
+
+/* ---------- results ---------- */
+.results-head { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; flex-wrap: wrap; }
+.results-head h2 { margin: 0; font: 700 24px/1.1 var(--display); letter-spacing: -0.02em; text-wrap: balance; }
+.results-head p { margin: 0; font: 400 12px/1.3 var(--mono); color: var(--muted); font-variant-numeric: tabular-nums; }
+.score-wrap { position: relative; }
+.score-wrap .playhead { background: var(--accent); opacity: 0.55; width: 1px; margin-left: 0; }
+.birds { list-style: none; margin: 0; padding: 0; border-top: 1px solid var(--line); }
+.bird { padding: 14px 0 12px; border-bottom: 1px solid var(--line); display: flex; flex-direction: column; gap: 10px; }
+.bird-head { display: flex; justify-content: space-between; align-items: flex-start; gap: 12px; }
+.bird h3 { margin: 0; font: 700 21px/1.12 var(--display); letter-spacing: -0.015em; }
+.binomial { margin: 3px 0 0; font-style: italic; color: var(--muted); font-size: 15px; }
+.score { text-align: right; flex: none; display: flex; flex-direction: column; align-items: flex-end; gap: 5px; }
+.pct { font: 500 20px/1 var(--mono); font-variant-numeric: tabular-nums; }
+.tier { font: 500 10.5px/1 var(--mono); letter-spacing: 0.07em; text-transform: uppercase; padding: 4px 7px; border-radius: 4px; border: 1px solid var(--ink); white-space: nowrap; }
+.tier.strong { background: var(--ink); color: var(--paper); }
+.tier.likely { background: transparent; }
+.tier.possible { border-style: dashed; color: var(--muted); border-color: var(--muted); }
+.tier.odd { border-color: var(--bad); color: var(--bad); border-style: dashed; }
+.strip { position: relative; height: 22px; border-radius: 4px; background: color-mix(in srgb, var(--ink) 9%, transparent); overflow: hidden; }
+.seg { position: absolute; top: 0; bottom: 0; min-width: 5px; padding: 0; border: 0; border-radius: 3px; background: var(--accent); cursor: pointer; }
+.seg:disabled { cursor: default; }
+.seg:hover:not(:disabled), .seg:focus-visible { filter: brightness(1.15); }
+.bird-foot { display: flex; justify-content: space-between; gap: 12px; font-size: 14px; color: var(--muted); flex-wrap: wrap; }
+.bird-foot a { color: var(--accent); text-underline-offset: 3px; }
+.empty { margin: 0; padding: 18px 0; color: var(--muted); border-bottom: 1px solid var(--line); }
+.aside { margin: 12px 0 0; font-size: 14px; color: var(--muted); }
+.aside button { border: 0; background: none; padding: 0; color: var(--accent); text-decoration: underline; text-underline-offset: 3px; cursor: pointer; }
+
+/* ---------- footer ---------- */
+.foot { border-top: 1px solid var(--line); padding-top: 16px; font-size: 13px; color: var(--muted); display: flex; flex-direction: column; gap: 8px; }
+.foot p { margin: 0; max-width: 65ch; }
+.foot a { color: inherit; text-underline-offset: 3px; }
+
+@media (prefers-reduced-motion: reduce) {
+  .status i { animation: none !important; }
+}
+</style>
+</head>
+<body>
+<main class="page">
+
+  <header class="mast">
+    <h1>Birdsong <span>ID</span></h1>
+    <div class="status" id="status" data-state="busy" role="status"><i></i><span id="statusText">Loading model</span></div>
+  </header>
+  <p class="lede">Give it a recording and it names the birds singing in it. The audio is analysed on this device and never uploaded.</p>
+
+  <section class="stage" id="stage" aria-label="Sonogram of the recording">
+    <div class="stage-bar">
+      <button class="round" id="play" type="button" aria-label="Play recording" disabled>
+        <svg viewBox="0 0 20 20" aria-hidden="true"><path id="playIcon" d="M5 3l12 7-12 7z"/></svg>
+      </button>
+      <div class="clip">
+        <p class="clip-kind" id="clipKind">Example recording</p>
+        <p class="clip-name" id="clipName">Loading the example</p>
+      </div>
+      <span class="clock" id="clock">0:00</span>
+    </div>
+    <div class="sono" id="sono">
+      <canvas id="canvas"></canvas>
+      <div class="khz" id="khz" aria-hidden="true"></div>
+      <div class="playhead" id="headSono"></div>
+    </div>
+    <div class="ticks" id="ticks" aria-hidden="true"></div>
+  </section>
+
+  <div class="actions">
+    <input class="sr-file" id="file" type="file" accept="audio/*,video/mp4,video/quicktime,.m4a,.mp3,.wav,.ogg,.oga,.opus,.flac,.aac,.webm">
+    <label class="btn primary" for="file">
+      <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 16V4M7 9l5-5 5 5M5 20h14"/></svg>
+      Choose a recording
+    </label>
+    <button class="btn" id="live" type="button" hidden>
+      <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5 11a7 7 0 0 0 14 0M12 18v3"/></svg>
+      <span id="liveLabel">Listen live</span>
+    </button>
+  </div>
+  <p class="hint" id="hint"></p>
+
+  <section class="settings" aria-label="Settings">
+    <div class="field">
+      <label for="place">Expect birds near</label>
+      <select id="place"></select>
+    </div>
+    <div class="field">
+      <div class="lab"><label for="conf">Show matches from</label> <output id="confOut" for="conf">25%</output></div>
+      <input id="conf" type="range" min="10" max="90" step="5" value="25">
+    </div>
+    <div class="coords" id="coords" hidden>
+      <div class="field"><label for="lat">Latitude</label><input id="lat" type="number" min="-90" max="90" step="0.01" inputmode="decimal" placeholder="51.51"></div>
+      <div class="field"><label for="lon">Longitude</label><input id="lon" type="number" min="-180" max="180" step="0.01" inputmode="decimal" placeholder="-0.13"></div>
+      <button type="button" id="coordsGo">Use these</button>
+    </div>
+    <p class="place-note" id="placeNote"></p>
+  </section>
+
+  <section aria-live="polite">
+    <div class="results-head">
+      <h2 id="resultsTitle">Identifying the example</h2>
+      <p id="resultsMeta"></p>
+    </div>
+    <div class="score-wrap" id="scoreWrap">
+      <ul class="birds" id="birds"></ul>
+      <div class="playhead" id="headList"></div>
+    </div>
+    <p class="aside" id="asidePlace" hidden></p>
+    <p class="aside" id="asideBg" hidden></p>
+  </section>
+
+  <footer class="foot">
+    <p>Each bar under a bird marks when it was heard, on the same time axis as the sonogram. Tap a bar to hear that passage. Scores are BirdNET confidence values, not probabilities: treat anything under about 50% as a suggestion.</p>
+    <p>Recognition by <a href="https://birdnet.cornell.edu/" target="_blank" rel="noopener">BirdNET</a> v2.4 (Cornell Lab of Ornithology and Chemnitz University of Technology), 6,522 species, model licensed CC BY-SA 4.0. Browser inference adapted from the open-source birdnet-web and BirdNET Live projects (MIT).</p>
+  </footer>
+</main>
+
+<audio id="audio" preload="auto"></audio>
+
+<script>
+(function () {
+'use strict';
+
+var SR = 48000, WIN = SR * 3;
+var MAX_SEC = 300;            // longer recordings are analysed up to here
+var PLACE_MIN = 0.03;         // BirdNET's default cut-off for "occurs here"
+var STORE = 'birdsong-id';
+
+var PLACES = [
+  ['London', 51.51, -0.13], ['Edinburgh', 55.95, -3.19], ['Dublin', 53.35, -6.26],
+  ['Amsterdam', 52.37, 4.90], ['Berlin', 52.52, 13.40], ['Munich', 48.14, 11.58],
+  ['Paris', 48.86, 2.35], ['Madrid', 40.42, -3.70], ['Rome', 41.90, 12.50],
+  ['Stockholm', 59.33, 18.07], ['New York', 40.71, -74.01], ['San Francisco', 37.77, -122.42],
+  ['Mexico City', 19.43, -99.13], ['São Paulo', -23.55, -46.63], ['Cape Town', -33.92, 18.42],
+  ['Nairobi', -1.29, 36.82], ['Delhi', 28.61, 77.21], ['Bangkok', 13.76, 100.50],
+  ['Singapore', 1.35, 103.82], ['Tokyo', 35.68, 139.69], ['Sydney', -33.87, 151.21]
+];
+
+var $ = function (id) { return document.getElementById(id); };
+var el = {
+  status: $('status'), statusText: $('statusText'), stage: $('stage'), play: $('play'), playIcon: $('playIcon'),
+  clipKind: $('clipKind'), clipName: $('clipName'), clock: $('clock'), sono: $('sono'), canvas: $('canvas'),
+  khz: $('khz'), headSono: $('headSono'), ticks: $('ticks'), file: $('file'), live: $('live'), liveLabel: $('liveLabel'),
+  hint: $('hint'), place: $('place'), conf: $('conf'), confOut: $('confOut'), coords: $('coords'), lat: $('lat'),
+  lon: $('lon'), coordsGo: $('coordsGo'), placeNote: $('placeNote'), title: $('resultsTitle'), meta: $('resultsMeta'),
+  scoreWrap: $('scoreWrap'), birds: $('birds'), headList: $('headList'), asidePlace: $('asidePlace'),
+  asideBg: $('asideBg'), audio: $('audio')
+};
+
+var state = {
+  labels: [],
+  engine: null, engineFailed: false,
+  clip: null,               // { kind, name, pcm, duration, windows, total, analysed, useGeo, playable, showUnlikely, truncated }
+  token: 0,                 // bumps whenever a new analysis replaces the current one
+  minConf: 0.25,
+  place: { key: 'London', lat: 51.51, lon: -0.13 },
+  geo: null, geoCount: 0, geoFor: '',
+  live: null,
+  stopAt: null
+};
+
+/* ================= small helpers ================= */
+function fmt(t) {
+  t = Math.max(0, Math.round(t));
+  var m = Math.floor(t / 60), s = t % 60;
+  return m + ':' + (s < 10 ? '0' : '') + s;
+}
+function node(tag, cls, text) {
+  var n = document.createElement(tag);
+  if (cls) n.className = cls;
+  if (text != null) n.textContent = text;
+  return n;
+}
+function setStatus(kind, text) { el.status.dataset.state = kind; el.statusText.textContent = text; }
+function setHint(text, bad) { el.hint.textContent = text; el.hint.classList.toggle('bad', !!bad); }
+function save() {
+  try { localStorage.setItem(STORE, JSON.stringify({ place: state.place, minConf: state.minConf })); } catch (e) {}
+}
+function restore() {
+  try {
+    var s = JSON.parse(localStorage.getItem(STORE) || 'null');
+    if (!s) return;
+    if (s.place && typeof s.place.key === 'string') state.place = s.place;
+    if (s.minConf >= 0.1 && s.minConf <= 0.9) state.minConf = s.minConf;
+  } catch (e) {}
+}
+function weekOfYear() {           // BirdNET counts 48 weeks, four to a month
+  var d = new Date();
+  return d.getMonth() * 4 + Math.min(3, Math.floor((d.getDate() - 1) / 7)) + 1;
+}
+function allowed(feature) {
+  var top = false;
+  try { top = window.top === window.self; } catch (e) {}
+  var fp = document.featurePolicy || document.permissionsPolicy;
+  if (fp && fp.allowsFeature) { try { return fp.allowsFeature(feature); } catch (e) {} }
+  return top;
+}
+var canMic = !!(navigator.mediaDevices && navigator.mediaDevices.getUserMedia) && window.isSecureContext && allowed('microphone');
+var canLocate = !!navigator.geolocation && window.isSecureContext && allowed('geolocation');
+
+/* ================= engine: worker first, page as fallback ================= */
+function onProgress(stage, p) {
+  if (stage === 'model') setStatus('busy', 'Loading model ' + Math.round(p * 100) + '%');
+  else setStatus('busy', 'Warming up');
+}
+function workerEngine(backends) {
+  return new Promise(function (resolve, reject) {
+    var w;
+    try { w = new Worker('js/worker.js'); } catch (e) { reject(e); return; }
+    var seq = 0, pending = new Map();
+    function call(msg, transfer) {
+      return new Promise(function (res, rej) {
+        msg.id = ++seq; pending.set(msg.id, { res: res, rej: rej });
+        w.postMessage(msg, transfer || []);
+      });
+    }
+    w.onmessage = function (ev) {
+      var m = ev.data;
+      if (m.type === 'progress') { onProgress(m.stage, m.p); return; }
+      var p = pending.get(m.id); if (!p) return;
+      pending.delete(m.id);
+      if (m.type === 'fail') p.rej(new Error(m.message)); else p.res(m);
+    };
+    w.onerror = function (ev) {
+      pending.forEach(function (p) { p.rej(new Error(ev.message || 'worker failed')); });
+      pending.clear();
+    };
+    call({ type: 'init', backends: backends }).then(function (m) {
+      resolve({
+        info: m.info,
+        predict: function (pcm, n) { return call({ type: 'predict', pcm: pcm, n: n }, [pcm.buffer]).then(function (r) { return r.rows; }); },
+        area: function (lat, lon, week) { return call({ type: 'area', lat: lat, lon: lon, week: week }).then(function (r) { return r.scores; }); }
+      });
+    }, function (err) { w.terminate(); reject(err); });
+  });
+}
+function loadScript(src) {
+  return new Promise(function (res, rej) {
+    var s = document.createElement('script');
+    s.src = src; s.onload = res; s.onerror = function () { rej(new Error('could not load ' + src)); };
+    document.head.appendChild(s);
+  });
+}
+function pageEngine(backends) {
+  return loadScript('js/tf.min.js').then(function () { return loadScript('js/engine.js'); }).then(function () {
+    return window.BirdEngine.init({ base: new URL('models/birdnet/', location.href).href, backends: backends, onProgress: onProgress });
+  }).then(function (info) {
+    return { info: info, predict: window.BirdEngine.predict, area: window.BirdEngine.areaScores };
+  });
+}
+function startEngine() {
+  return workerEngine(['webgl'])
+    .catch(function () { return pageEngine(['webgl']); })
+    .catch(function () { return workerEngine(['cpu']); });
+}
+
+/* ================= audio decoding ================= */
+function decode(arrayBuffer) {
+  var OAC = window.OfflineAudioContext || window.webkitOfflineAudioContext;
+  var ctx = new OAC(1, SR, SR);
+  return new Promise(function (res, rej) {
+    var p = ctx.decodeAudioData(arrayBuffer, res, rej);
+    if (p && p.catch) p.catch(rej);
+  }).then(function (buf) {
+    var n = buf.length, mono = new Float32Array(n), chs = buf.numberOfChannels;
+    for (var c = 0; c < chs; c++) {
+      var d = buf.getChannelData(c);
+      for (var i = 0; i < n; i++) mono[i] += d[i] / chs;
+    }
+    if (buf.sampleRate === SR) return mono;
+    // Some browsers keep the file's own rate: resample to 48 kHz here.
+    var out = new OAC(1, Math.ceil(n * SR / buf.sampleRate), SR);
+    var b = out.createBuffer(1, n, buf.sampleRate);
+    b.getChannelData(0).set(mono);
+    var src = out.createBufferSource(); src.buffer = b; src.connect(out.destination); src.start();
+    return out.startRendering().then(function (r) { return r.getChannelData(0).slice(0); });
+  });
+}
+
+/* ================= sonogram ================= */
+var LUT = (function () {
+  var stops = [[0, 10, 20, 23], [0.32, 18, 62, 70], [0.58, 31, 138, 134], [0.82, 242, 184, 36], [1, 255, 246, 207]];
+  var lut = new Uint8ClampedArray(256 * 3);
+  for (var i = 0; i < 256; i++) {
+    var t = i / 255, k = 1;
+    while (k < stops.length - 1 && stops[k][0] < t) k++;
+    var a = stops[k - 1], b = stops[k], f = (t - a[0]) / (b[0] - a[0]);
+    for (var c = 0; c < 3; c++) lut[i * 3 + c] = a[c + 1] + (b[c + 1] - a[c + 1]) * f;
+  }
+  return lut;
+})();
+var FFT_N = 1024, BINS = 256;      // 256 bins of 46.9 Hz: the picture tops out at 12 kHz
+var fft = (function () {
+  var n = FFT_N, bits = Math.log2(n), rev = new Uint16Array(n), cos = new Float32Array(n / 2), sin = new Float32Array(n / 2), hann = new Float32Array(n);
+  for (var i = 0; i < n; i++) {
+    var r = 0;
+    for (var j = 0; j < bits; j++) if (i & (1 << j)) r |= 1 << (bits - 1 - j);
+    rev[i] = r; hann[i] = 0.5 - 0.5 * Math.cos(2 * Math.PI * i / n);
+  }
+  for (i = 0; i < n / 2; i++) { cos[i] = Math.cos(2 * Math.PI * i / n); sin[i] = -Math.sin(2 * Math.PI * i / n); }
+  var re = new Float32Array(n), im = new Float32Array(n);
+  // Adds the magnitudes of one windowed frame of x (starting at off) into out.
+  return function (x, off, out, outOff) {
+    var i, len, h, step, s, k, a, b, wr, wi, xr, xi;
+    for (i = 0; i < n; i++) { re[rev[i]] = (x[off + i] || 0) * hann[i]; im[i] = 0; }
+    for (len = 2; len <= n; len <<= 1) {
+      h = len >> 1; step = n / len;
+      for (s = 0; s < n; s += len) for (k = 0; k < h; k++) {
+        wr = cos[k * step]; wi = sin[k * step]; a = s + k; b = a + h;
+        xr = re[b] * wr - im[b] * wi; xi = re[b] * wi + im[b] * wr;
+        re[b] = re[a] - xr; im[b] = im[a] - xi; re[a] += xr; im[a] += xi;
+      }
+    }
+    for (i = 0; i < BINS; i++) out[outOff + i] += Math.sqrt(re[i] * re[i] + im[i] * im[i]);
+  };
+})();
+var colCanvas = document.createElement('canvas');
+
+function sizeCanvas() {
+  var dpr = Math.min(2, window.devicePixelRatio || 1);
+  var w = Math.max(1, Math.round(el.sono.clientWidth * dpr)), h = Math.max(1, Math.round(el.sono.clientHeight * dpr));
+  if (el.canvas.width !== w || el.canvas.height !== h) { el.canvas.width = w; el.canvas.height = h; }
+  return el.canvas.getContext('2d');
+}
+function drawSonogram(clip) {
+  var ctx = sizeCanvas(), W = el.canvas.width, H = el.canvas.height;
+  ctx.fillStyle = '#0A1417'; ctx.fillRect(0, 0, W, H);
+  if (!clip || !clip.pcm) return;
+  var cols = Math.min(1200, W), pcm = clip.pcm, len = pcm.length;
+  var mags = new Float32Array(cols * BINS), per = 3, c, i;
+  for (c = 0; c < cols; c++) {
+    for (i = 0; i < per; i++) {
+      var centre = (c + (i + 0.5) / per) / cols * len;
+      fft(pcm, Math.max(0, Math.min(len - FFT_N, Math.round(centre - FFT_N / 2))), mags, c * BINS);
+    }
+  }
+  // Work in decibels relative to each frequency band's own average level, so
+  // steady hum and hiss flatten out and the calls stand clear of them.
+  var floor = new Float32Array(BINS);
+  for (i = 0; i < mags.length; i++) mags[i] = 20 * Math.log10(mags[i] + 1e-7);
+  for (c = 0; c < cols; c++) for (i = 0; i < BINS; i++) floor[i] += mags[c * BINS + i] / cols;
+  colCanvas.width = cols; colCanvas.height = BINS;
+  var cctx = colCanvas.getContext('2d'), img = cctx.createImageData(cols, BINS), px = img.data;
+  for (c = 0; c < cols; c++) for (i = 0; i < BINS; i++) {
+    var db = mags[c * BINS + i] - floor[i];
+    var v = Math.max(0, Math.min(255, Math.round((db + 3) / 33 * 255)));
+    var o = ((BINS - 1 - i) * cols + c) * 4;
+    px[o] = LUT[v * 3]; px[o + 1] = LUT[v * 3 + 1]; px[o + 2] = LUT[v * 3 + 2]; px[o + 3] = 255;
+  }
+  cctx.putImageData(img, 0, 0);
+  ctx.imageSmoothingEnabled = true;
+  ctx.drawImage(colCanvas, 0, 0, W, H);
+}
+function drawAxes(clip) {
+  el.khz.textContent = '';
+  [2, 4, 6, 8, 10].forEach(function (k) {
+    var s = node('span', null, k + ' kHz');
+    s.style.bottom = (k / 12 * 100) + '%';
+    el.khz.appendChild(s);
+  });
+  el.ticks.textContent = '';
+  if (!clip) return;
+  if (clip.kind === 'live') { el.ticks.appendChild(node('span', null, 'Last 20 seconds')); return; }
+  var d = clip.duration, steps = [1, 2, 5, 10, 15, 30, 60, 120], step = steps[steps.length - 1];
+  for (var i = 0; i < steps.length; i++) if (d / steps[i] <= 6) { step = steps[i]; break; }
+  for (var t = 0; t < d - step * 0.45; t += step) {
+    var s = node('span', null, fmt(t));
+    s.style.left = (t / d * 100) + '%';
+    el.ticks.appendChild(s);
+  }
+  var e = node('span', 'end', fmt(d)); e.style.left = '100%'; el.ticks.appendChild(e);
+}
+
+/* ================= loading a recording ================= */
+var objectUrl = null;
+function showClip(clip, blob) {
+  stopPlayback();
+  state.clip = clip;
+  state.token++;
+  if (objectUrl) { try { URL.revokeObjectURL(objectUrl); } catch (e) {} objectUrl = null; }
+  if (blob) { objectUrl = URL.createObjectURL(blob); el.audio.src = objectUrl; }
+  el.play.disabled = !clip.playable;
+  el.clipKind.textContent = clip.kind === 'example' ? 'Example recording' : clip.kind === 'live' ? 'Live session' : 'Your recording';
+  el.clipName.textContent = clip.name;
+  el.clock.textContent = clip.kind === 'live' ? '0:00' : fmt(clip.duration);
+  drawSonogram(clip);
+  drawAxes(clip);
+  render();
+}
+function loadBuffer(arrayBuffer, name, kind, blob) {
+  return decode(arrayBuffer).then(function (pcm) {
+    var truncated = pcm.length > MAX_SEC * SR;
+    if (truncated) pcm = pcm.subarray(0, MAX_SEC * SR);
+    if (pcm.length < SR / 2) throw new Error('too-short');
+    showClip({
+      kind: kind, name: name, pcm: pcm, duration: pcm.length / SR, windows: [], total: 0,
+      analysed: false, useGeo: kind !== 'example', playable: true, showUnlikely: false, truncated: truncated
+    }, blob);
+    exampleGeo();
+    analyse();
+  });
+}
+function exampleGeo() {
+  // BirdNET documents its sample as latitude 42.5, longitude -76.45, week 4.
+  var clip = state.clip, engine = state.engine;
+  if (!clip || clip.kind !== 'example' || clip.geoAsked || !engine || !engine.info.hasArea) return;
+  clip.geoAsked = true;
+  engine.area(42.5, -76.45, 4).then(function (scores) { clip.geo = scores; if (state.clip === clip) render(); }).catch(function () {});
+}
+function loadExample() {
+  return fetch('media/example.mp3').then(function (r) {
+    if (!r.ok) throw new Error('missing example');
+    return r.blob();
+  }).then(function (blob) {
+    return blob.arrayBuffer().then(function (buf) {
+      if (state.clip) return;           // the person already chose their own file
+      return loadBuffer(buf, 'BirdNET sample soundscape, New York State', 'example', blob);
+    });
+  }).catch(function () {
+    if (state.clip) return;
+    el.clipKind.textContent = 'No recording yet';
+    el.clipName.textContent = 'Choose a recording to begin';
+    drawSonogram(null); drawAxes(null); render();
+  });
+}
+function openFile(file) {
+  if (!file) return;
+  if (state.live) stopLive();
+  setHint('Reading ' + file.name + '…');
+  file.arrayBuffer().then(function (buf) {
+    return loadBuffer(buf, file.name, 'file', file);
+  }).then(function () {
+    setHint(state.clip.truncated ? 'Long recording: the first ' + (MAX_SEC / 60) + ' minutes are analysed.' : defaultHint());
+  }).catch(function (e) {
+    setHint(e && e.message === 'too-short'
+      ? 'That recording is shorter than half a second. Choose a longer one.'
+      : 'That file could not be read as audio. Try an MP3, M4A or WAV recording.', true);
+  });
+}
+function defaultHint() {
+  return canMic
+    ? 'Listen live through the microphone, or choose a recording you already have (up to 5 minutes).'
+    : 'Record the bird with a voice recorder app, then choose that file here. MP3, M4A and WAV all work, up to 5 minutes.';
+}
+
+/* ================= analysis ================= */
+function analyse() {
+  var clip = state.clip, engine = state.engine;
+  if (!clip || !engine || clip.kind === 'live' || clip.started) return;
+  clip.started = true;
+  var token = state.token, pcm = clip.pcm;
+  var hop = clip.duration <= 60 ? SR * 1.5 : SR * 3;
+  var starts = [];
+  for (var s = 0; s === 0 || s + SR <= pcm.length; s += hop) starts.push(s);
+  clip.total = starts.length;
+  var batch = engine.info.backend === 'webgl' ? 4 : 1, i = 0;
+  function next() {
+    if (token !== state.token) return;
+    if (i >= starts.length) { clip.analysed = true; setStatus('ok', 'Ready'); render(); return; }
+    var n = Math.min(batch, starts.length - i), buf = new Float32Array(n * WIN), first = i;
+    for (var j = 0; j < n; j++) buf.set(pcm.subarray(starts[i + j], Math.min(starts[i + j] + WIN, pcm.length)), j * WIN);
+    i += n;
+    setStatus('busy', 'Identifying ' + Math.round(first / starts.length * 100) + '%');
+    engine.predict(buf, n).then(function (rows) {
+      if (token !== state.token) return;
+      rows.forEach(function (r, j) { clip.windows.push({ start: starts[first + j] / SR, preds: r }); });
+      render();
+      next();
+    }).catch(function () {
+      if (token !== state.token) return;
+      setStatus('bad', 'Analysis failed');
+      clip.analysed = true; clip.failed = true; render();
+    });
+  }
+  next();
+}
+
+/* ================= place filter ================= */
+function refreshGeo() {
+  var p = state.place, engine = state.engine;
+  if (p.key === 'anywhere' || !engine || !engine.info.hasArea || p.lat == null) {
+    state.geo = null; state.geoFor = p.key; placeNote(); render(); return;
+  }
+  var want = p.key + p.lat + ',' + p.lon;
+  engine.area(p.lat, p.lon, weekOfYear()).then(function (scores) {
+    if (want !== state.place.key + state.place.lat + ',' + state.place.lon) return;
+    state.geo = scores; state.geoFor = p.key; state.geoCount = 0;
+    if (scores) for (var i = 0; i < scores.length; i++) if (scores[i] >= PLACE_MIN && state.labels[i] && !state.labels[i].background) state.geoCount++;
+    placeNote(); render();
+  }).catch(function () { state.geo = null; placeNote(); render(); });
+}
+function placeName() {
+  var p = state.place;
+  if (p.key === 'custom') return p.lat.toFixed(2) + ', ' + p.lon.toFixed(2);
+  if (p.key === 'mine') return 'your location';
+  return p.key;
+}
+function placeNote() {
+  var p = state.place;
+  if (p.key === 'anywhere') el.placeNote.textContent = 'No location filter: all 6,522 species are considered, so expect more far-fetched matches.';
+  else if (p.lat == null) el.placeNote.textContent = '';
+  else if (state.geo) el.placeNote.textContent = state.geoCount + ' species are expected near ' + placeName() + ' at this time of year. Others are held back as unlikely.';
+  else el.placeNote.textContent = state.engine ? '' : 'The species list for ' + placeName() + ' loads with the model.';
+}
+function buildPlaces() {
+  el.place.textContent = '';
+  PLACES.forEach(function (p) { var o = node('option', null, p[0]); o.value = p[0]; el.place.appendChild(o); });
+  if (canLocate) { var m = node('option', null, 'My location'); m.value = 'mine'; el.place.appendChild(m); }
+  var c = node('option', null, 'Other coordinates…'); c.value = 'custom'; el.place.appendChild(c);
+  var a = node('option', null, 'Anywhere (no filter)'); a.value = 'anywhere'; el.place.appendChild(a);
+  var k = state.place.key;
+  if (k === 'mine' && !canLocate) { state.place = { key: 'London', lat: 51.51, lon: -0.13 }; k = 'London'; }
+  el.place.value = k;
+  if (el.place.value !== k) { state.place = { key: 'London', lat: 51.51, lon: -0.13 }; el.place.value = 'London'; }
+  el.coords.hidden = el.place.value !== 'custom';
+  if (state.place.key === 'custom') { el.lat.value = state.place.lat; el.lon.value = state.place.lon; }
+}
+function onPlaceChange() {
+  var v = el.place.value;
+  el.coords.hidden = v !== 'custom';
+  if (v === 'custom') {
+    if (state.place.key !== 'custom') { el.placeNote.textContent = 'Enter the latitude and longitude of where the recording was made.'; }
+    return;
+  }
+  if (v === 'anywhere') { state.place = { key: 'anywhere', lat: null, lon: null }; }
+  else if (v === 'mine') {
+    el.placeNote.textContent = 'Finding your location…';
+    navigator.geolocation.getCurrentPosition(function (pos) {
+      state.place = { key: 'mine', lat: pos.coords.latitude, lon: pos.coords.longitude };
+      save(); refreshGeo();
+    }, function () {
+      el.placeNote.textContent = 'Your location is not available. Pick a city or enter coordinates.';
+    }, { maximumAge: 600000, timeout: 15000 });
+    return;
+  } else {
+    var p = PLACES.filter(function (x) { return x[0] === v; })[0];
+    state.place = { key: p[0], lat: p[1], lon: p[2] };
+  }
+  save(); refreshGeo();
+}
+function onCoords() {
+  var lat = parseFloat(el.lat.value), lon = parseFloat(el.lon.value);
+  if (!(lat >= -90 && lat <= 90) || !(lon >= -180 && lon <= 180)) {
+    el.placeNote.textContent = 'Latitude runs from -90 to 90 and longitude from -180 to 180.';
+    return;
+  }
+  state.place = { key: 'custom', lat: lat, lon: lon };
+  save(); refreshGeo();
+}
+
+/* ================= results ================= */
+function aggregate(clip) {
+  var geo = clip.geo || (clip.useGeo ? state.geo : null), min = state.minConf;
+  var species = new Map(), hidden = new Set(), background = new Set();
+  clip.windows.forEach(function (w) {
+    w.preds.forEach(function (p) {
+      var idx = p[0], conf = p[1];
+      if (conf < min) return;
+      var lab = state.labels[idx];
+      if (!lab) return;
+      if (lab.background) { background.add(lab.common); return; }
+      var odd = !!geo && geo[idx] < PLACE_MIN;
+      if (odd && !clip.showUnlikely) { hidden.add(idx); return; }
+      var s = species.get(idx);
+      if (!s) { s = { idx: idx, lab: lab, max: 0, odd: odd, hits: [] }; species.set(idx, s); }
+      if (conf > s.max) s.max = conf;
+      s.hits.push({ start: w.start, conf: conf });
+    });
+  });
+  var list = Array.from(species.values()).sort(function (a, b) { return b.max - a.max; });
+  list.forEach(function (s) {
+    s.hits.sort(function (a, b) { return a.start - b.start; });
+    s.ranges = [];
+    s.hits.forEach(function (h) {
+      var last = s.ranges[s.ranges.length - 1], end = Math.min(clip.duration, h.start + 3);
+      if (last && h.start <= last.to + 0.01) { last.to = Math.max(last.to, end); last.conf = Math.max(last.conf, h.conf); }
+      else s.ranges.push({ from: Math.max(0, h.start), to: end, conf: h.conf });
+    });
+  });
+  return { list: list, hidden: hidden.size, background: Array.from(background) };
+}
+function tierOf(s) {
+  if (s.odd) return ['odd', 'Unusual here'];
+  if (s.max >= 0.7) return ['strong', 'Strong match'];
+  if (s.max >= 0.4) return ['likely', 'Likely'];
+  return ['possible', 'Possible'];
+}
+function birdRow(s, clip) {
+  var li = node('li', 'bird');
+  var head = node('div', 'bird-head'), names = node('div');
+  names.appendChild(node('h3', null, s.lab.common));
+  names.appendChild(node('p', 'binomial', s.lab.sci));
+  var score = node('div', 'score'), tier = tierOf(s);
+  score.appendChild(node('span', 'pct', Math.round(s.max * 100) + '%'));
+  score.appendChild(node('span', 'tier ' + tier[0], tier[1]));
+  head.appendChild(names); head.appendChild(score); li.appendChild(head);
+
+  var strip = node('div', 'strip');
+  strip.setAttribute('role', 'group');
+  strip.setAttribute('aria-label', 'When ' + s.lab.common + ' was heard');
+  s.ranges.forEach(function (r) {
+    var b = node('button', 'seg');
+    b.type = 'button';
+    b.style.left = (r.from / clip.duration * 100) + '%';
+    b.style.width = ((r.to - r.from) / clip.duration * 100) + '%';
+    b.style.opacity = String(0.4 + 0.6 * Math.min(1, r.conf / 0.7));
+    b.setAttribute('aria-label', (clip.playable ? 'Play ' : '') + fmt(r.from) + ' to ' + fmt(r.to) + ', ' + Math.round(r.conf * 100) + '%');
+    if (clip.playable) b.addEventListener('click', function () { playRange(r.from, r.to); });
+    else b.disabled = true;
+    strip.appendChild(b);
+  });
+  li.appendChild(strip);
+
+  var foot = node('div', 'bird-foot');
+  var n = s.ranges.length;
+  foot.appendChild(node('span', null, n + (n === 1 ? ' passage' : ' passages') + ', first at ' + fmt(s.ranges[0].from)));
+  var a = node('a', null, 'Look it up');
+  a.href = 'https://en.wikipedia.org/wiki/Special:Search?search=' + encodeURIComponent(s.lab.sci);
+  a.target = '_blank'; a.rel = 'noopener';
+  foot.appendChild(a);
+  li.appendChild(foot);
+  return li;
+}
+function render() {
+  var clip = state.clip;
+  el.birds.textContent = '';
+  el.asidePlace.hidden = true; el.asideBg.hidden = true;
+  el.confOut.textContent = Math.round(state.minConf * 100) + '%';
+  if (!clip) {
+    el.title.textContent = 'No recording yet';
+    el.meta.textContent = '';
+    el.birds.appendChild(node('li', 'empty', 'Choose a recording and the birds in it are listed here.'));
+    return;
+  }
+  var agg = aggregate(clip), count = agg.list.length;
+  var what = clip.kind === 'live' ? 'this session' : clip.kind === 'example' ? 'the example' : 'this recording';
+  var working = clip.kind === 'live' ? !!state.live : !clip.analysed;
+  if (state.engineFailed) el.title.textContent = 'The model could not start';
+  else if (count) el.title.textContent = count + (count === 1 ? ' bird in ' : ' birds in ') + what;
+  else if (working) el.title.textContent = clip.kind === 'live' ? 'Listening for birds' : 'Identifying ' + what;
+  else el.title.textContent = 'No birds recognised';
+
+  if (clip.kind === 'live') el.meta.textContent = fmt(clip.duration) + ' listened';
+  else if (!state.engine && !state.engineFailed) el.meta.textContent = 'waiting for the model';
+  else if (!clip.analysed && clip.total) el.meta.textContent = clip.windows.length + ' of ' + clip.total + ' windows';
+  else el.meta.textContent = clip.total ? clip.total + ' windows of 3 s' : '';
+
+  agg.list.forEach(function (s) { el.birds.appendChild(birdRow(s, clip)); });
+  if (!count) {
+    var msg;
+    if (state.engineFailed) msg = 'The recognition model could not be loaded on this device. Check the connection and reload the page.';
+    else if (clip.failed) msg = 'The analysis stopped unexpectedly. Reload the page and try again.';
+    else if (working) msg = clip.kind === 'live' ? 'Nothing recognised yet. Hold the device still and point it towards the song.' : 'Working through the recording three seconds at a time.';
+    else msg = 'Nothing scored ' + Math.round(state.minConf * 100) + '% or more. Lower the threshold, or try a recording where the song is louder than the background.';
+    el.birds.appendChild(node('li', 'empty', msg));
+  }
+
+  var isExample = clip.kind === 'example', where = isExample ? 'there' : 'near ' + placeName();
+  if (isExample) {
+    el.asidePlace.hidden = false;
+    el.asidePlace.textContent = 'The example is filtered for upstate New York in late January, the place and week BirdNET documents for it, not for your own place. ';
+  }
+  if (agg.hidden || clip.showUnlikely) {
+    if (!isExample) { el.asidePlace.hidden = false; el.asidePlace.textContent = ''; }
+    if (clip.showUnlikely) {
+      el.asidePlace.appendChild(document.createTextNode('Showing matches that are unusual ' + where + '. '));
+    } else {
+      el.asidePlace.appendChild(document.createTextNode(agg.hidden + (agg.hidden === 1 ? ' match is' : ' matches are') + ' hidden as unlikely ' + where + '. '));
+    }
+    var b = node('button', null, clip.showUnlikely ? 'Hide them' : 'Show anyway');
+    b.type = 'button';
+    b.addEventListener('click', function () { clip.showUnlikely = !clip.showUnlikely; render(); });
+    el.asidePlace.appendChild(b);
+  }
+  if (agg.background.length) {
+    el.asideBg.hidden = false;
+    el.asideBg.textContent = 'Also heard, not birds: ' + agg.background.join(', ').toLowerCase() + '.';
+  }
+}
+
+/* ================= playback ================= */
+var PLAY = 'M5 3l12 7-12 7z', PAUSE = 'M4 3h4v14H4zM12 3h4v14h-4z';
+function setPlaying(on) {
+  document.body.classList.toggle('playing', on);
+  el.playIcon.setAttribute('d', on ? PAUSE : PLAY);
+  el.play.setAttribute('aria-label', on ? 'Pause recording' : 'Play recording');
+}
+function tick() {
+  var clip = state.clip;
+  if (!clip || el.audio.paused) return;
+  var t = el.audio.currentTime;
+  if (state.stopAt != null && t >= state.stopAt) { el.audio.pause(); return; }
+  var pct = Math.min(100, t / clip.duration * 100) + '%';
+  el.headSono.style.left = pct; el.headList.style.left = pct;
+  el.clock.textContent = fmt(t) + ' / ' + fmt(clip.duration);
+  requestAnimationFrame(tick);
+}
+function playRange(from, to) {
+  var clip = state.clip;
+  if (!clip || !clip.playable) return;
+  state.stopAt = to;
+  try { el.audio.currentTime = from; } catch (e) {}
+  var p = el.audio.play();
+  if (p && p.catch) p.catch(function () { setPlaying(false); });
+}
+function stopPlayback() {
+  try { el.audio.pause(); } catch (e) {}
+  state.stopAt = null;
+  setPlaying(false);
+}
+el.audio.addEventListener('play', function () { setPlaying(true); requestAnimationFrame(tick); });
+el.audio.addEventListener('pause', function () { setPlaying(false); if (state.clip && state.clip.playable) el.clock.textContent = fmt(state.clip.duration); });
+el.audio.addEventListener('ended', function () { setPlaying(false); });
+el.play.addEventListener('click', function () {
+  var clip = state.clip;
+  if (!clip || !clip.playable) return;
+  if (!el.audio.paused) { el.audio.pause(); return; }
+  var from = el.audio.currentTime;
+  if (el.audio.ended || from >= clip.duration - 0.2 || (state.stopAt != null && from >= state.stopAt - 0.05)) from = 0;
+  playRange(from, null);
+});
+el.sono.addEventListener('click', function (ev) {
+  var clip = state.clip;
+  if (!clip || !clip.playable) return;
+  var r = el.sono.getBoundingClientRect();
+  playRange(Math.max(0, Math.min(1, (ev.clientX - r.left) / r.width)) * clip.duration, null);
+});
+
+/* ================= live listening (only where a microphone is allowed) ================= */
+function startLive() {
+  if (state.live || state.liveStarting || !state.engine) return;
+  state.liveStarting = true;
+  // Created inside the tap, which is what lets iOS start it.
+  var AC = window.AudioContext || window.webkitAudioContext, actx = null;
+  try { actx = new AC({ sampleRate: SR }); } catch (e) { try { actx = new AC(); } catch (e2) { actx = null; } }
+  if (actx && actx.state === 'suspended') { try { actx.resume().catch(function () {}); } catch (e) {} }
+  navigator.mediaDevices.getUserMedia({
+    audio: { echoCancellation: false, noiseSuppression: false, autoGainControl: false, channelCount: 1 }
+  }).then(function (stream) {
+    state.liveStarting = false;
+    if (!actx) actx = new AC();
+    var src;
+    try { src = actx.createMediaStreamSource(stream); }
+    catch (e) { try { actx.close(); } catch (e2) {} actx = new AC(); src = actx.createMediaStreamSource(stream); }
+    var analyser = actx.createAnalyser();
+    analyser.fftSize = 2048; analyser.smoothingTimeConstant = 0;
+    src.connect(analyser);
+    var mute = actx.createGain(); mute.gain.value = 0; mute.connect(actx.destination);
+
+    var live = state.live = {
+      stream: stream, actx: actx, analyser: analyser, ring: new Float32Array(WIN), pos: 0, total: 0,
+      busy: false, lastRun: 0, timer: null, freq: new Uint8Array(analyser.frequencyBinCount), lastCol: 0
+    };
+    var ratio = actx.sampleRate / SR;
+    function push(chunk) {
+      var n = ratio === 1 ? chunk.length : Math.floor(chunk.length / ratio);
+      for (var i = 0; i < n; i++) {
+        var v;
+        if (ratio === 1) v = chunk[i];
+        else { var x = i * ratio, a = Math.floor(x), f = x - a; v = chunk[a] * (1 - f) + (chunk[a + 1] !== undefined ? chunk[a + 1] : chunk[a]) * f; }
+        live.ring[live.pos] = v; live.pos = (live.pos + 1) % WIN;
+      }
+      live.total += n;
+    }
+    function fallback() {
+      var sp = actx.createScriptProcessor(4096, 1, 1);
+      sp.onaudioprocess = function (e) { push(new Float32Array(e.inputBuffer.getChannelData(0))); };
+      src.connect(sp); sp.connect(mute);
+    }
+    if (actx.audioWorklet && window.AudioWorkletNode) {
+      actx.audioWorklet.addModule('js/capture-worklet.js').then(function () {
+        var nodeW = new AudioWorkletNode(actx, 'capture');
+        nodeW.port.onmessage = function (e) { push(e.data); };
+        src.connect(nodeW); nodeW.connect(mute);
+      }).catch(fallback);
+    } else fallback();
+    if (actx.state !== 'running') { try { actx.resume().catch(function () {}); } catch (e) {} }
+    if (navigator.wakeLock && navigator.wakeLock.request) {
+      navigator.wakeLock.request('screen').then(function (lock) {
+        if (state.live === live) live.wake = lock; else lock.release();
+      }).catch(function () {});
+    }
+
+    showClip({ kind: 'live', name: 'Listening through the microphone', pcm: null, duration: 0, windows: [], total: 0,
+      analysed: false, useGeo: true, playable: false, showUnlikely: false }, null);
+    var clip = state.clip;
+    el.liveLabel.textContent = 'Stop listening';
+    el.live.classList.add('stop');
+    setStatus('live', 'Listening');
+    setHint('Keep the app open and the device still. A new 3-second window is checked about once a second.');
+
+    live.timer = setInterval(function () {
+      clip.duration = live.total / SR;
+      el.clock.textContent = fmt(clip.duration);
+      var now = performance.now();
+      if (live.busy || live.total < WIN || now - live.lastRun < 1000) return;
+      live.busy = true; live.lastRun = now;
+      var buf = new Float32Array(WIN), tail = WIN - live.pos;
+      buf.set(live.ring.subarray(live.pos), 0);
+      buf.set(live.ring.subarray(0, live.pos), tail);
+      var start = live.total / SR - 3;
+      state.engine.predict(buf, 1).then(function (rows) {
+        live.busy = false;
+        if (state.live !== live) return;
+        clip.windows.push({ start: start, preds: rows[0] });
+        clip.total = clip.windows.length;
+        clip.duration = Math.max(clip.duration, start + 3);
+        render();
+      }).catch(function () { live.busy = false; });
+    }, 250);
+
+    (function paint() {
+      if (state.live !== live) return;
+      requestAnimationFrame(paint);
+      var now = performance.now();
+      if (now - live.lastCol < 33) return;
+      live.lastCol = now;
+      var ctx = sizeCanvas(), W = el.canvas.width, H = el.canvas.height;
+      var stepPx = Math.max(1, Math.round(W / 600));       // 600 columns at 30 a second: 20 seconds across
+      analyser.getByteFrequencyData(live.freq);
+      var shown = Math.round(12000 / (actx.sampleRate / 2) * live.freq.length);
+      colCanvas.width = 1; colCanvas.height = BINS;
+      var cctx = colCanvas.getContext('2d'), img = cctx.createImageData(1, BINS), px = img.data;
+      for (var i = 0; i < BINS; i++) {
+        var v = live.freq[Math.min(live.freq.length - 1, Math.floor(i / BINS * shown))];
+        var o = (BINS - 1 - i) * 4;
+        px[o] = LUT[v * 3]; px[o + 1] = LUT[v * 3 + 1]; px[o + 2] = LUT[v * 3 + 2]; px[o + 3] = 255;
+      }
+      cctx.putImageData(img, 0, 0);
+      ctx.drawImage(el.canvas, -stepPx, 0);
+      ctx.drawImage(colCanvas, W - stepPx, 0, stepPx, H);
+    })();
+  }).catch(function () {
+    state.liveStarting = false;
+    try { if (actx) actx.close(); } catch (e) {}
+    setHint('The microphone is not available. Allow microphone access for this page, or choose a recording instead.', true);
+  });
+}
+function stopLive() {
+  var live = state.live;
+  if (!live) return;
+  state.live = null;
+  clearInterval(live.timer);
+  try { live.stream.getTracks().forEach(function (t) { t.stop(); }); } catch (e) {}
+  try { live.actx.close(); } catch (e) {}
+  try { if (live.wake) live.wake.release(); } catch (e) {}
+  el.liveLabel.textContent = 'Listen live';
+  el.live.classList.remove('stop');
+  setStatus('ok', 'Ready');
+  setHint(defaultHint());
+  if (state.clip && state.clip.kind === 'live') {
+    state.clip.analysed = true;
+    el.clipName.textContent = 'Session ended after ' + fmt(state.clip.duration);
+    render();
+  }
+}
+
+/* ================= wiring ================= */
+el.file.addEventListener('change', function () { openFile(el.file.files[0]); el.file.value = ''; });
+el.live.addEventListener('click', function () { if (state.live) stopLive(); else startLive(); });
+el.place.addEventListener('change', onPlaceChange);
+el.coordsGo.addEventListener('click', onCoords);
+el.conf.addEventListener('input', function () { state.minConf = +el.conf.value / 100; save(); render(); });
+['dragenter', 'dragover'].forEach(function (t) {
+  window.addEventListener(t, function (e) { e.preventDefault(); document.body.classList.add('drag'); });
+});
+['dragleave', 'drop'].forEach(function (t) {
+  window.addEventListener(t, function (e) { e.preventDefault(); document.body.classList.remove('drag'); });
+});
+window.addEventListener('drop', function (e) {
+  var f = e.dataTransfer && e.dataTransfer.files && e.dataTransfer.files[0];
+  if (f) openFile(f);
+});
+document.addEventListener('visibilitychange', function () {
+  // Coming back from the background: iOS pauses audio, so wake it again.
+  var live = state.live;
+  if (!live || document.hidden) return;
+  if (live.actx.state !== 'running') { try { live.actx.resume().catch(function () {}); } catch (e) {} }
+  if (navigator.wakeLock && navigator.wakeLock.request) {
+    navigator.wakeLock.request('screen').then(function (lock) { if (state.live === live) live.wake = lock; else lock.release(); }).catch(function () {});
+  }
+});
+var resizeTimer = null, lastWidth = 0;
+window.addEventListener('resize', function () {
+  clearTimeout(resizeTimer);
+  resizeTimer = setTimeout(function () {
+    if (el.sono.clientWidth === lastWidth) return;
+    lastWidth = el.sono.clientWidth;
+    if (state.clip && state.clip.kind !== 'live') drawSonogram(state.clip);
+  }, 200);
+});
+
+// Offline copy: only on a real web address, never inside a viewer frame or the desktop shell.
+var swOK = false;
+try { swOK = window.top === window.self && 'serviceWorker' in navigator && window.isSecureContext && location.hostname !== '127.0.0.1'; } catch (e) {}
+
+function start() {
+  if (swOK) navigator.serviceWorker.register('sw.js').catch(function () {});
+  restore();
+  el.conf.value = Math.round(state.minConf * 100);
+  buildPlaces();
+  placeNote();
+  setHint(defaultHint());
+  drawSonogram(null); drawAxes(null);
+  lastWidth = el.sono.clientWidth;
+
+  var labelsReady = fetch('models/birdnet/labels/en_uk.txt').then(function (r) { return r.text(); }).then(function (t) {
+    state.labels = t.split('\n').filter(Boolean).map(function (line) {
+      var k = line.indexOf('_'), sci = line.slice(0, k), common = line.slice(k + 1);
+      return { sci: sci, common: common, background: sci === common };
+    });
+  });
+
+  loadExample();
+
+  Promise.all([startEngine(), labelsReady]).then(function (r) {
+    state.engine = r[0];
+    setStatus('ok', 'Ready');
+    if (canMic) {
+      var framed = true;
+      try { framed = window.top !== window.self; } catch (e) {}
+      if (!framed || !navigator.permissions || !navigator.permissions.query) el.live.hidden = false;
+      else navigator.permissions.query({ name: 'microphone' }).then(function (st) {
+        if (st.state === 'denied') { canMic = false; if (!state.live) setHint(defaultHint()); }
+        else el.live.hidden = false;
+      }).catch(function () { canMic = false; if (!state.live) setHint(defaultHint()); });
+    }
+    refreshGeo();
+    exampleGeo();
+    render();
+    analyse();
+    if (swOK) {
+      navigator.serviceWorker.ready.then(function (reg) { if (reg.active) reg.active.postMessage('keep-model'); }).catch(function () {});
+    }
+  }).catch(function () {
+    state.engineFailed = true;
+    setStatus('bad', 'Model unavailable');
+    render();
+  });
+}
+start();
+})();
+</script>
+</body>
+</html>
