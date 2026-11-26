@@ -157,7 +157,8 @@ button, select, input { font: inherit; color: inherit; }
   font: 600 16px/1 var(--body); cursor: pointer; text-align: center;
 }
 .btn.primary { background: var(--ink); color: var(--paper); }
-.btn.stop { border-color: var(--bad); color: var(--bad); }
+.btn.stop { border-color: var(--bad); color: var(--bad); background: transparent; }
+.btn.quiet { flex-basis: 100%; min-height: 44px; border: 0; color: var(--accent); font-weight: 500; text-decoration: underline; text-underline-offset: 4px; }
 .btn svg { width: 18px; height: 18px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
 .sr-file { position: absolute; width: 1px; height: 1px; opacity: 0; overflow: hidden; }
 .sr-file:focus-visible + label { outline: 2px solid var(--accent); outline-offset: 2px; }
@@ -167,20 +168,32 @@ body.drag .stage { outline: 2px dashed var(--song); outline-offset: 3px; }
 
 /* ---------- settings ---------- */
 .settings {
+  scroll-margin-top: 12px;
   display: grid; grid-template-columns: 1fr 1fr; gap: 14px 16px;
   padding: 14px; border: 1px solid var(--line); border-radius: 12px; background: var(--surface);
 }
 .field { display: flex; flex-direction: column; gap: 6px; min-width: 0; }
 .field > label, .field > .lab { font: 500 11px/1.3 var(--mono); letter-spacing: 0.08em; text-transform: uppercase; color: var(--muted); }
-.field select, .field input[type="number"] {
+.field select, .field input[type="number"], .field input[type="text"] {
+  font-size: 16px;
   width: 100%; min-height: 42px; padding: 0 10px;
   border: 1px solid var(--line); border-radius: 8px; background: var(--paper);
 }
 .field input[type="range"] { width: 100%; min-height: 42px; accent-color: var(--accent); }
 .field .lab output { color: var(--ink); font-variant-numeric: tabular-nums; }
-.coords { grid-column: 1 / -1; display: flex; gap: 8px; align-items: flex-end; flex-wrap: wrap; }
-.coords .field { flex: 1 1 110px; }
-.coords button { min-height: 42px; padding: 0 16px; border-radius: 8px; border: 1.5px solid var(--ink); background: transparent; font-weight: 600; cursor: pointer; }
+.combo { position: relative; }
+.place-list {
+  position: absolute; z-index: 20; top: calc(100% + 4px); left: 0;
+  width: max-content; min-width: 100%; max-width: min(88vw, 420px); max-height: 320px; overflow: auto;
+  margin: 0; padding: 4px; list-style: none;
+  background: var(--surface); border: 1px solid var(--line); border-radius: 10px; box-shadow: 0 10px 28px rgba(0, 0, 0, 0.28);
+}
+.place-list li { padding: 9px 10px; border-radius: 6px; cursor: pointer; display: flex; flex-direction: column; gap: 1px; }
+.place-list li[aria-selected="true"] { background: color-mix(in srgb, var(--accent) 18%, transparent); }
+.place-list li b { font-weight: 600; }
+.place-list li small { font-size: 13px; color: var(--muted); }
+.place-list li.special { color: var(--accent); }
+.place-list li.none { color: var(--muted); cursor: default; }
 .place-note { grid-column: 1 / -1; margin: 0; font-size: 14px; color: var(--muted); }
 @media (max-width: 420px) { .settings { grid-template-columns: 1fr; } }
 
@@ -231,14 +244,28 @@ body.drag .stage { outline: 2px dashed var(--song); outline-offset: 3px; }
   </header>
   <p class="lede">Give it a recording and it names the birds singing in it. The audio is analysed on this device and never uploaded.</p>
 
+  <div class="actions">
+    <button class="btn primary" id="live" type="button" hidden>
+      <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5 11a7 7 0 0 0 14 0M12 18v3"/></svg>
+      <span id="liveLabel">Listen live</span>
+    </button>
+    <input class="sr-file" id="file" type="file" accept="audio/*,video/mp4,video/quicktime,.m4a,.mp3,.wav,.ogg,.oga,.opus,.flac,.aac,.webm">
+    <label class="btn" for="file">
+      <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 16V4M7 9l5-5 5 5M5 20h14"/></svg>
+      Choose a recording
+    </label>
+    <button class="btn quiet" id="example" type="button">Try the example recording</button>
+  </div>
+  <p class="hint" id="hint"></p>
+
   <section class="stage" id="stage" aria-label="Sonogram of the recording">
     <div class="stage-bar">
       <button class="round" id="play" type="button" aria-label="Play recording" disabled>
         <svg viewBox="0 0 20 20" aria-hidden="true"><path id="playIcon" d="M5 3l12 7-12 7z"/></svg>
       </button>
       <div class="clip">
-        <p class="clip-kind" id="clipKind">Example recording</p>
-        <p class="clip-name" id="clipName">Loading the example</p>
+        <p class="clip-kind" id="clipKind">No recording yet</p>
+        <p class="clip-name" id="clipName">Listen live or choose a recording</p>
       </div>
       <span class="clock" id="clock">0:00</span>
     </div>
@@ -250,39 +277,24 @@ body.drag .stage { outline: 2px dashed var(--song); outline-offset: 3px; }
     <div class="ticks" id="ticks" aria-hidden="true"></div>
   </section>
 
-  <div class="actions">
-    <input class="sr-file" id="file" type="file" accept="audio/*,video/mp4,video/quicktime,.m4a,.mp3,.wav,.ogg,.oga,.opus,.flac,.aac,.webm">
-    <label class="btn primary" for="file">
-      <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 16V4M7 9l5-5 5 5M5 20h14"/></svg>
-      Choose a recording
-    </label>
-    <button class="btn" id="live" type="button" hidden>
-      <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5 11a7 7 0 0 0 14 0M12 18v3"/></svg>
-      <span id="liveLabel">Listen live</span>
-    </button>
-  </div>
-  <p class="hint" id="hint"></p>
-
   <section class="settings" aria-label="Settings">
     <div class="field">
       <label for="place">Expect birds near</label>
-      <select id="place"></select>
+      <div class="combo">
+        <input id="place" type="text" role="combobox" aria-autocomplete="list" aria-expanded="false" aria-controls="placeList" autocomplete="off" autocapitalize="words" autocorrect="off" spellcheck="false" enterkeyhint="done" placeholder="Type a town or city">
+        <ul class="place-list" id="placeList" role="listbox" aria-label="Matching places" hidden></ul>
+      </div>
     </div>
     <div class="field">
       <div class="lab"><label for="conf">Show matches from</label> <output id="confOut" for="conf">25%</output></div>
       <input id="conf" type="range" min="10" max="90" step="5" value="25">
-    </div>
-    <div class="coords" id="coords" hidden>
-      <div class="field"><label for="lat">Latitude</label><input id="lat" type="number" min="-90" max="90" step="0.01" inputmode="decimal" placeholder="51.51"></div>
-      <div class="field"><label for="lon">Longitude</label><input id="lon" type="number" min="-180" max="180" step="0.01" inputmode="decimal" placeholder="-0.13"></div>
-      <button type="button" id="coordsGo">Use these</button>
     </div>
     <p class="place-note" id="placeNote"></p>
   </section>
 
   <section aria-live="polite">
     <div class="results-head">
-      <h2 id="resultsTitle">Identifying the example</h2>
+      <h2 id="resultsTitle">No recording yet</h2>
       <p id="resultsMeta"></p>
     </div>
     <div class="score-wrap" id="scoreWrap">
@@ -295,7 +307,7 @@ body.drag .stage { outline: 2px dashed var(--song); outline-offset: 3px; }
 
   <footer class="foot">
     <p>Each bar under a bird marks when it was heard, on the same time axis as the sonogram. Tap a bar to hear that passage. Scores are BirdNET confidence values, not probabilities: treat anything under about 50% as a suggestion.</p>
-    <p>Recognition by <a href="https://birdnet.cornell.edu/" target="_blank" rel="noopener">BirdNET</a> v2.4 (Cornell Lab of Ornithology and Chemnitz University of Technology), 6,522 species, model licensed CC BY-SA 4.0. Browser inference adapted from the open-source birdnet-web and BirdNET Live projects (MIT).</p>
+    <p>Recognition by <a href="https://birdnet.cornell.edu/" target="_blank" rel="noopener">BirdNET</a> v2.4 (Cornell Lab of Ornithology and Chemnitz University of Technology), 6,522 species, model licensed CC BY-SA 4.0. Browser inference adapted from the open-source birdnet-web and BirdNET Live projects (MIT). Place names from <a href="https://www.geonames.org/" target="_blank" rel="noopener">GeoNames</a> (CC BY 4.0).</p>
   </footer>
 </main>
 
@@ -310,23 +322,12 @@ var MAX_SEC = 300;            // longer recordings are analysed up to here
 var PLACE_MIN = 0.03;         // BirdNET's default cut-off for "occurs here"
 var STORE = 'birdsong-id';
 
-var PLACES = [
-  ['London', 51.51, -0.13], ['Edinburgh', 55.95, -3.19], ['Dublin', 53.35, -6.26],
-  ['Amsterdam', 52.37, 4.90], ['Berlin', 52.52, 13.40], ['Munich', 48.14, 11.58],
-  ['Paris', 48.86, 2.35], ['Madrid', 40.42, -3.70], ['Rome', 41.90, 12.50],
-  ['Stockholm', 59.33, 18.07], ['New York', 40.71, -74.01], ['San Francisco', 37.77, -122.42],
-  ['Mexico City', 19.43, -99.13], ['São Paulo', -23.55, -46.63], ['Cape Town', -33.92, 18.42],
-  ['Nairobi', -1.29, 36.82], ['Delhi', 28.61, 77.21], ['Bangkok', 13.76, 100.50],
-  ['Singapore', 1.35, 103.82], ['Tokyo', 35.68, 139.69], ['Sydney', -33.87, 151.21]
-];
-
 var $ = function (id) { return document.getElementById(id); };
 var el = {
   status: $('status'), statusText: $('statusText'), stage: $('stage'), play: $('play'), playIcon: $('playIcon'),
   clipKind: $('clipKind'), clipName: $('clipName'), clock: $('clock'), sono: $('sono'), canvas: $('canvas'),
   khz: $('khz'), headSono: $('headSono'), ticks: $('ticks'), file: $('file'), live: $('live'), liveLabel: $('liveLabel'),
-  hint: $('hint'), place: $('place'), conf: $('conf'), confOut: $('confOut'), coords: $('coords'), lat: $('lat'),
-  lon: $('lon'), coordsGo: $('coordsGo'), placeNote: $('placeNote'), title: $('resultsTitle'), meta: $('resultsMeta'),
+  hint: $('hint'), place: $('place'), conf: $('conf'), confOut: $('confOut'), placeNote: $('placeNote'), title: $('resultsTitle'), meta: $('resultsMeta'),
   scoreWrap: $('scoreWrap'), birds: $('birds'), headList: $('headList'), asidePlace: $('asidePlace'),
   asideBg: $('asideBg'), audio: $('audio')
 };
@@ -337,7 +338,7 @@ var state = {
   clip: null,               // { kind, name, pcm, duration, windows, total, analysed, useGeo, playable, showUnlikely, truncated }
   token: 0,                 // bumps whenever a new analysis replaces the current one
   minConf: 0.25,
-  place: { key: 'London', lat: 51.51, lon: -0.13 },
+  place: { key: 'city', name: 'London', label: 'London, England, UK', lat: 51.51, lon: -0.13 },
   geo: null, geoCount: 0, geoFor: '',
   live: null,
   stopAt: null
@@ -364,7 +365,11 @@ function restore() {
   try {
     var s = JSON.parse(localStorage.getItem(STORE) || 'null');
     if (!s) return;
-    if (s.place && typeof s.place.key === 'string') state.place = s.place;
+    var pl = s.place;
+    if (pl && typeof pl.key === 'string') {
+      if (['city', 'mine', 'anywhere', 'custom'].indexOf(pl.key) === -1) pl = { key: 'city', name: pl.key, label: pl.key, lat: pl.lat, lon: pl.lon };
+      if (pl.key === 'anywhere' || (typeof pl.lat === 'number' && typeof pl.lon === 'number')) state.place = pl;
+    }
     if (s.minConf >= 0.1 && s.minConf <= 0.9) state.minConf = s.minConf;
   } catch (e) {}
 }
@@ -592,19 +597,17 @@ function exampleGeo() {
   engine.area(42.5, -76.45, 4).then(function (scores) { clip.geo = scores; if (state.clip === clip) render(); }).catch(function () {});
 }
 function loadExample() {
-  return fetch('media/example.mp3').then(function (r) {
+  if (state.live) stopLive();
+  setHint('Loading the example…');
+  fetch('media/example.mp3').then(function (r) {
     if (!r.ok) throw new Error('missing example');
     return r.blob();
   }).then(function (blob) {
     return blob.arrayBuffer().then(function (buf) {
-      if (state.clip) return;           // the person already chose their own file
       return loadBuffer(buf, 'BirdNET sample soundscape, New York State', 'example', blob);
     });
-  }).catch(function () {
-    if (state.clip) return;
-    el.clipKind.textContent = 'No recording yet';
-    el.clipName.textContent = 'Choose a recording to begin';
-    drawSonogram(null); drawAxes(null); render();
+  }).then(function () { setHint(defaultHint()); }).catch(function () {
+    setHint('The example could not be loaded. Check the connection and try again.', true);
   });
 }
 function openFile(file) {
@@ -677,7 +680,7 @@ function placeName() {
   var p = state.place;
   if (p.key === 'custom') return p.lat.toFixed(2) + ', ' + p.lon.toFixed(2);
   if (p.key === 'mine') return 'your location';
-  return p.key;
+  return p.name || p.label || 'this place';
 }
 function placeNote() {
   var p = state.place;
@@ -686,51 +689,176 @@ function placeNote() {
   else if (state.geo) el.placeNote.textContent = state.geoCount + ' species are expected near ' + placeName() + ' at this time of year. Others are held back as unlikely.';
   else el.placeNote.textContent = state.engine ? '' : 'The species list for ' + placeName() + ' loads with the model.';
 }
-function buildPlaces() {
-  el.place.textContent = '';
-  PLACES.forEach(function (p) { var o = node('option', null, p[0]); o.value = p[0]; el.place.appendChild(o); });
-  if (canLocate) { var m = node('option', null, 'My location'); m.value = 'mine'; el.place.appendChild(m); }
-  var c = node('option', null, 'Other coordinates…'); c.value = 'custom'; el.place.appendChild(c);
-  var a = node('option', null, 'Anywhere (no filter)'); a.value = 'anywhere'; el.place.appendChild(a);
-  var k = state.place.key;
-  if (k === 'mine' && !canLocate) { state.place = { key: 'London', lat: 51.51, lon: -0.13 }; k = 'London'; }
-  el.place.value = k;
-  if (el.place.value !== k) { state.place = { key: 'London', lat: 51.51, lon: -0.13 }; el.place.value = 'London'; }
-  el.coords.hidden = el.place.value !== 'custom';
-  if (state.place.key === 'custom') { el.lat.value = state.place.lat; el.lon.value = state.place.lon; }
+
+/* ---------- place search: type a town, pick from the matches ---------- */
+var gaz = null, gazLoading = null;
+var regionNames = null;
+try { regionNames = new Intl.DisplayNames(['en'], { type: 'region' }); } catch (e) {}
+function fold(t) {
+  t = String(t).toLowerCase();
+  try { t = t.normalize('NFD').replace(/[̀-ͯ]/g, ''); } catch (e) {}
+  return t;
 }
-function onPlaceChange() {
-  var v = el.place.value;
-  el.coords.hidden = v !== 'custom';
-  if (v === 'custom') {
-    if (state.place.key !== 'custom') { el.placeNote.textContent = 'Enter the latitude and longitude of where the recording was made.'; }
-    return;
+function countryName(cc) {
+  if (cc === 'GB') return 'UK';
+  if (cc === 'US') return 'USA';
+  try { return (regionNames && regionNames.of(cc)) || cc; } catch (e) { return cc; }
+}
+// data/places.txt: one town per line, largest first: name, country code, region, latitude, longitude.
+function loadPlaces() {
+  if (gaz) return Promise.resolve(gaz);
+  if (gazLoading) return gazLoading;
+  gazLoading = fetch('data/places.txt').then(function (r) {
+    if (!r.ok) throw new Error('no places');
+    return r.text();
+  }).then(function (t) {
+    var lines = t.split('\n'), g = { name: [], key: [], cc: [], region: [], lat: [], lon: [] };
+    for (var i = 0; i < lines.length; i++) {
+      var f = lines[i].split('\t');
+      if (f.length < 5) continue;
+      g.name.push(f[0]); g.key.push(fold(f[0])); g.cc.push(f[1]); g.region.push(f[2]); g.lat.push(+f[3]); g.lon.push(+f[4]);
+    }
+    gaz = g; return g;
+  }).catch(function (e) { gazLoading = null; throw e; });
+  return gazLoading;
+}
+function placeAt(i) {
+  var tail = (gaz.region[i] && fold(gaz.region[i]) !== gaz.key[i] ? gaz.region[i] + ', ' : '') + countryName(gaz.cc[i]);
+  return { key: 'city', name: gaz.name[i], tail: tail, label: gaz.name[i] + ', ' + tail, lat: gaz.lat[i], lon: gaz.lon[i] };
+}
+// Best matches for what was typed, most populous first. "london, on" narrows by region or country.
+function searchPlaces(text, limit) {
+  var out = [];
+  var m = /^\s*(-?\d{1,2}(?:\.\d+)?)\s*[, ]\s*(-?\d{1,3}(?:\.\d+)?)\s*$/.exec(text);
+  if (m && Math.abs(+m[1]) <= 90 && Math.abs(+m[2]) <= 180) {
+    out.push({ key: 'custom', name: 'Coordinates', tail: (+m[1]).toFixed(2) + ', ' + (+m[2]).toFixed(2), label: (+m[1]).toFixed(2) + ', ' + (+m[2]).toFixed(2), lat: +m[1], lon: +m[2] });
+    return out;
   }
-  if (v === 'anywhere') { state.place = { key: 'anywhere', lat: null, lon: null }; }
-  else if (v === 'mine') {
+  if (!gaz) return out;
+  var parts = fold(text).split(','), q = parts[0].trim(), extra = parts.slice(1).join(' ').trim();
+  if (!q) return out;
+  function hay(i) { var cc = gaz.cc[i]; return fold(gaz.region[i] + ' ' + countryName(cc) + ' ' + (regionNames ? regionNames.of(cc) : '') + ' ' + cc); }
+  function scan(test) {
+    for (var i = 0; i < gaz.key.length && out.length < limit; i++) {
+      if (!test(gaz.key[i])) continue;
+      if (extra && hay(i).indexOf(extra) === -1) continue;
+      out.push(placeAt(i)); seen[i] = 1;
+    }
+  }
+  var seen = {};
+  scan(function (k) { return k === q; });
+  for (var pass = 0; pass < 2 && out.length < limit; pass++) {
+    for (var i = 0; i < gaz.key.length && out.length < limit; i++) {
+      if (seen[i]) continue;
+      var k = gaz.key[i], at = k.indexOf(q);
+      var ok = pass === 0 ? at === 0 : at > 0 && /[\s\-']/.test(k.charAt(at - 1));
+      if (!ok || (extra && hay(i).indexOf(extra) === -1)) continue;
+      out.push(placeAt(i)); seen[i] = 1;
+    }
+  }
+  return out;
+}
+var combo = { open: false, items: [], active: 0, blurTimer: null };
+var placeList = $('placeList');
+function specials() {
+  var list = [];
+  if (canLocate) list.push({ key: 'mine', name: 'Use my location', special: true });
+  list.push({ key: 'anywhere', name: 'Anywhere (no filter)', label: 'Anywhere (no filter)', lat: null, lon: null, special: true });
+  return list;
+}
+function drawList() {
+  var text = el.place.value, typed = text.trim() && text !== state.place.label;
+  var matches = typed ? searchPlaces(text, 7) : [];
+  combo.items = matches.concat(specials());
+  combo.active = 0;
+  placeList.textContent = '';
+  if (typed && !matches.length) placeList.appendChild(node('li', 'none', gaz ? 'No town found for that name' : 'Loading places…'));
+  combo.items.forEach(function (it, i) {
+    var li = node('li', it.special ? 'special' : null);
+    li.id = 'place-opt-' + i;
+    li.setAttribute('role', 'option');
+    li.setAttribute('aria-selected', i === combo.active ? 'true' : 'false');
+    li.appendChild(node('b', null, it.name));
+    if (it.tail) li.appendChild(node('small', null, it.tail));
+    li.addEventListener('mousedown', function (e) { e.preventDefault(); });
+    li.addEventListener('click', function () { choosePlace(it); });
+    placeList.appendChild(li);
+  });
+  placeList.hidden = false; combo.open = true;
+  el.place.setAttribute('aria-expanded', 'true');
+  el.place.setAttribute('aria-activedescendant', 'place-opt-' + combo.active);
+}
+function closeList() {
+  placeList.hidden = true; combo.open = false;
+  el.place.setAttribute('aria-expanded', 'false');
+  el.place.removeAttribute('aria-activedescendant');
+}
+function moveActive(d) {
+  if (!combo.items.length) return;
+  combo.active = (combo.active + d + combo.items.length) % combo.items.length;
+  Array.prototype.forEach.call(placeList.querySelectorAll('[role="option"]'), function (li, i) {
+    li.setAttribute('aria-selected', i === combo.active ? 'true' : 'false');
+    if (i === combo.active) { try { li.scrollIntoView({ block: 'nearest' }); } catch (e) {} }
+  });
+  el.place.setAttribute('aria-activedescendant', 'place-opt-' + combo.active);
+}
+function choosePlace(it) {
+  clearTimeout(combo.blurTimer);
+  closeList();
+  if (it.key === 'mine') {
+    el.place.value = 'My location';
     el.placeNote.textContent = 'Finding your location…';
     navigator.geolocation.getCurrentPosition(function (pos) {
-      state.place = { key: 'mine', lat: pos.coords.latitude, lon: pos.coords.longitude };
+      state.place = { key: 'mine', name: 'your location', label: 'My location', lat: pos.coords.latitude, lon: pos.coords.longitude };
       save(); refreshGeo();
     }, function () {
-      el.placeNote.textContent = 'Your location is not available. Pick a city or enter coordinates.';
+      el.place.value = state.place.label;
+      el.placeNote.textContent = 'Your location is not available. Type a town instead.';
     }, { maximumAge: 600000, timeout: 15000 });
     return;
-  } else {
-    var p = PLACES.filter(function (x) { return x[0] === v; })[0];
-    state.place = { key: p[0], lat: p[1], lon: p[2] };
   }
+  state.place = { key: it.key, name: it.key === 'custom' ? it.label : it.name, label: it.label, lat: it.lat, lon: it.lon };
+  el.place.value = it.label;
   save(); refreshGeo();
 }
-function onCoords() {
-  var lat = parseFloat(el.lat.value), lon = parseFloat(el.lon.value);
-  if (!(lat >= -90 && lat <= 90) || !(lon >= -180 && lon <= 180)) {
-    el.placeNote.textContent = 'Latitude runs from -90 to 90 and longitude from -180 to 180.';
-    return;
-  }
-  state.place = { key: 'custom', lat: lat, lon: lon };
-  save(); refreshGeo();
+// Leaving the field or pressing Enter without picking: take the most likely match.
+function settlePlace(useActive) {
+  var text = el.place.value.trim();
+  if (!text || text === state.place.label) { el.place.value = state.place.label; closeList(); return; }
+  if (useActive && combo.open && combo.items[combo.active] && (gaz || combo.items[combo.active].special)) { choosePlace(combo.items[combo.active]); return; }
+  closeList();
+  loadPlaces().catch(function () {}).then(function () {
+    var best = searchPlaces(text, 1)[0];
+    if (best) choosePlace(best);
+    else {
+      el.place.value = state.place.label;
+      el.placeNote.textContent = gaz ? 'No town found for "' + text + '". Still using ' + placeName() + '.' : 'The place list could not be loaded. Still using ' + placeName() + '.';
+    }
+  });
 }
+el.place.addEventListener('focus', function () {
+  clearTimeout(combo.blurTimer);
+  // Start from an empty field so typing replaces the old place; it comes back if nothing is typed.
+  el.place.placeholder = state.place.label;
+  el.place.value = '';
+  // On a phone the keyboard covers the lower half: bring the field to the top so the matches stay visible.
+  setTimeout(function () {
+    if (document.activeElement === el.place && window.innerWidth < 700) { try { el.place.closest('.settings').scrollIntoView({ block: 'start', behavior: 'smooth' }); } catch (e) {} }
+  }, 300);
+  loadPlaces().then(function () { if (document.activeElement === el.place) drawList(); }).catch(function () {});
+  drawList();
+});
+el.place.addEventListener('input', drawList);
+el.place.addEventListener('keydown', function (e) {
+  if (e.key === 'ArrowDown') { e.preventDefault(); if (!combo.open) drawList(); else moveActive(1); }
+  else if (e.key === 'ArrowUp') { e.preventDefault(); moveActive(-1); }
+  else if (e.key === 'Enter') { e.preventDefault(); settlePlace(true); el.place.blur(); }
+  else if (e.key === 'Escape') { el.place.value = state.place.label; closeList(); el.place.blur(); }
+});
+el.place.addEventListener('blur', function () {
+  clearTimeout(combo.blurTimer);
+  combo.blurTimer = setTimeout(function () { if (combo.open) settlePlace(false); }, 250);
+});
 
 /* ================= results ================= */
 function aggregate(clip) {
@@ -813,7 +941,7 @@ function render() {
   if (!clip) {
     el.title.textContent = 'No recording yet';
     el.meta.textContent = '';
-    el.birds.appendChild(node('li', 'empty', 'Choose a recording and the birds in it are listed here.'));
+    el.birds.appendChild(node('li', 'empty', 'Listen live, choose a recording or try the example. The birds heard are listed here.'));
     return;
   }
   var agg = aggregate(clip), count = agg.list.length;
@@ -1042,8 +1170,7 @@ function stopLive() {
 /* ================= wiring ================= */
 el.file.addEventListener('change', function () { openFile(el.file.files[0]); el.file.value = ''; });
 el.live.addEventListener('click', function () { if (state.live) stopLive(); else startLive(); });
-el.place.addEventListener('change', onPlaceChange);
-el.coordsGo.addEventListener('click', onCoords);
+$('example').addEventListener('click', loadExample);
 el.conf.addEventListener('input', function () { state.minConf = +el.conf.value / 100; save(); render(); });
 ['dragenter', 'dragover'].forEach(function (t) {
   window.addEventListener(t, function (e) { e.preventDefault(); document.body.classList.add('drag'); });
@@ -1082,7 +1209,8 @@ function start() {
   if (swOK) navigator.serviceWorker.register('sw.js').catch(function () {});
   restore();
   el.conf.value = Math.round(state.minConf * 100);
-  buildPlaces();
+  if (state.place.key === 'mine' && !canLocate) state.place = { key: 'city', name: 'London', label: 'London, England, UK', lat: 51.51, lon: -0.13 };
+  el.place.value = state.place.label;
   placeNote();
   setHint(defaultHint());
   drawSonogram(null); drawAxes(null);
@@ -1094,8 +1222,6 @@ function start() {
       return { sci: sci, common: common, background: sci === common };
     });
   });
-
-  loadExample();
 
   Promise.all([startEngine(), labelsReady]).then(function (r) {
     state.engine = r[0];
@@ -1113,6 +1239,7 @@ function start() {
     exampleGeo();
     render();
     analyse();
+    setTimeout(function () { loadPlaces().catch(function () {}); }, 1500);
     if (swOK) {
       navigator.serviceWorker.ready.then(function (reg) { if (reg.active) reg.active.postMessage('keep-model'); }).catch(function () {});
     }

@@ -4,7 +4,7 @@ var SHELL = 'birdsong-id-shell-v1';
 var MODEL = 'birdsong-id-model-v1';
 var SHELL_FILES = ['./', 'index.html', 'manifest.webmanifest', 'js/tf.min.js', 'js/engine.js', 'js/worker.js',
   'js/capture-worklet.js', 'icons/icon-180.png', 'icons/icon-192.png', 'icons/icon-512.png'];
-var MODEL_FILES = ["models/birdnet/area-model/model.json", "models/birdnet/area-model/weights-01of02.b64.txt", "models/birdnet/area-model/weights-02of02.b64.txt", "models/birdnet/model.json", "models/birdnet/weights-01of07.b64.txt", "models/birdnet/weights-02of07.b64.txt", "models/birdnet/weights-03of07.b64.txt", "models/birdnet/weights-04of07.b64.txt", "models/birdnet/weights-05of07.b64.txt", "models/birdnet/weights-06of07.b64.txt", "models/birdnet/weights-07of07.b64.txt", "models/birdnet/labels/en_uk.txt", "media/example.mp3"];
+var MODEL_FILES = ["models/birdnet/area-model/model.json", "models/birdnet/area-model/weights-01of02.b64.txt", "models/birdnet/area-model/weights-02of02.b64.txt", "models/birdnet/model.json", "models/birdnet/weights-01of07.b64.txt", "models/birdnet/weights-02of07.b64.txt", "models/birdnet/weights-03of07.b64.txt", "models/birdnet/weights-04of07.b64.txt", "models/birdnet/weights-05of07.b64.txt", "models/birdnet/weights-06of07.b64.txt", "models/birdnet/weights-07of07.b64.txt", "models/birdnet/labels/en_uk.txt", "media/example.mp3", "data/places.txt"];
 
 self.addEventListener('install', function (e) {
   e.waitUntil(caches.open(SHELL).then(function (c) { return c.addAll(SHELL_FILES); }).then(function () { return self.skipWaiting(); }));
@@ -15,7 +15,7 @@ self.addEventListener('activate', function (e) {
   }).then(function () { return self.clients.claim(); }));
 });
 
-function isLarge(url) { return url.pathname.indexOf('/models/') !== -1 || url.pathname.indexOf('/media/') !== -1; }
+function isLarge(url) { return /\/(models|media|data)\//.test(url.pathname); }
 function store(req, res) {
   if (!res || !res.ok) return;
   var copy = res.clone();
