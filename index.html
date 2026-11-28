@@ -267,6 +267,22 @@ body.drag .stage { outline: 2px dashed var(--song); outline-offset: 3px; }
 .about p { margin: 10px 0 0; max-width: 65ch; }
 .about a { color: inherit; text-underline-offset: 3px; }
 
+.keep { display: flex; align-items: center; gap: 12px; }
+.keep .chip { flex: none; }
+.keep .chip:disabled { opacity: 0.6; cursor: default; }
+.keep p { margin: 0; font-size: 13px; color: var(--muted); }
+.saved { border-top: 1px solid var(--line); padding-top: 14px; }
+.saved summary { cursor: pointer; font: 600 15px/1.3 var(--body); }
+.saved summary span { font: 400 13px/1 var(--mono); color: var(--muted); }
+.saved ul { list-style: none; margin: 8px 0 0; padding: 0; }
+.saved li { display: flex; align-items: center; gap: 10px; padding: 8px 0; border-top: 1px solid var(--line); }
+.saved li:first-child { border-top: 0; }
+.saved .open { flex: 1; min-width: 0; text-align: left; border: 0; background: none; padding: 4px 0; cursor: pointer; display: flex; flex-direction: column; gap: 2px; }
+.saved .open b { font-weight: 600; overflow-wrap: anywhere; }
+.saved .open small { font-size: 13px; color: var(--muted); }
+.saved .del { flex: none; min-height: 40px; padding: 0 12px; border: 1px solid var(--line); border-radius: 10px; background: none; font-size: 13px; color: var(--muted); cursor: pointer; }
+.saved .del.sure { border-color: var(--bad); color: var(--bad); }
+
 @media (prefers-reduced-motion: reduce) {
   .status i { animation: none !important; }
 }
@@ -324,6 +340,11 @@ body.drag .stage { outline: 2px dashed var(--song); outline-offset: 3px; }
     <div class="ticks" id="ticks" aria-hidden="true"></div>
   </section>
 
+  <div class="keep" id="keep" hidden>
+    <button class="chip" id="save" type="button">Save this recording</button>
+    <p id="keepNote"></p>
+  </div>
+
   <section id="results" aria-live="polite" hidden>
     <div class="results-head">
       <h2 id="resultsTitle"></h2>
@@ -342,9 +363,14 @@ body.drag .stage { outline: 2px dashed var(--song); outline-offset: 3px; }
     <p class="aside" id="asideBg" hidden></p>
   </section>
 
+  <details class="saved" id="savedBox" hidden>
+    <summary>Saved recordings <span id="savedCount"></span></summary>
+    <ul id="savedList"></ul>
+  </details>
+
   <details class="about">
     <summary>About Birdsong ID</summary>
-    <p>Audio is analysed on this device and never uploaded. Each bar under a bird marks when it was heard, on the same time axis as the sonogram: tap a bar to hear that passage, or tap the Latin name to look the bird up. Scores are BirdNET confidence values, not probabilities, so treat anything under about 50% as a suggestion.</p>
+    <p>Audio is analysed on this device and never uploaded. A recording is discarded as soon as you load another one, listen again or close the app, unless you tap Save: saved recordings are kept on this device only and listed under Saved recordings. Each bar under a bird marks when it was heard, on the same time axis as the sonogram: tap a bar to hear that passage, or tap the Latin name to look the bird up. Scores are BirdNET confidence values, not probabilities, so treat anything under about 50% as a suggestion.</p>
     <p>Recognition by <a href="https://birdnet.cornell.edu/" target="_blank" rel="noopener">BirdNET</a> v2.4 (Cornell Lab of Ornithology and Chemnitz University of Technology), 6,522 species, model licensed CC BY-SA 4.0. Browser inference adapted from the open-source birdnet-web and BirdNET Live projects (MIT). Place names from <a href="https://www.geonames.org/" target="_blank" rel="noopener">GeoNames</a> (CC BY 4.0).</p>
   </details>
 </main>
@@ -356,6 +382,7 @@ body.drag .stage { outline: 2px dashed var(--song); outline-offset: 3px; }
 'use strict';
 
 var SR = 48000, WIN = SR * 3;
+var KEEP_SEC = 600;           // a live session's sound is held up to here
 var MAX_SEC = 300;            // longer recordings are analysed up to here
 var PLACE_MIN = 0.03;         // BirdNET's default cut-off for "occurs here"
 var STORE = 'birdsong-id';
@@ -587,7 +614,8 @@ function drawAxes(clip) {
   });
   el.ticks.textContent = '';
   if (!clip) return;
-  if (clip.kind === 'live') { el.ticks.appendChild(node('span', null, 'Last 20 seconds')); return; }
+  if (clip.kind === 'live' && !clip.pcm) { el.ticks.appendChild(node('span', null, state.live ? 'Last 20 seconds' : '')); return; }
+  if (!clip.duration) return;
   var d = clip.duration, steps = [1, 2, 5, 10, 15, 30, 60, 120], step = steps[steps.length - 1];
   for (var i = 0; i < steps.length; i++) if (d / steps[i] <= 6) { step = steps[i]; break; }
   for (var t = 0; t < d - step * 0.45; t += step) {
@@ -608,7 +636,7 @@ function showClip(clip, blob) {
   if (objectUrl) { try { URL.revokeObjectURL(objectUrl); } catch (e) {} objectUrl = null; }
   if (blob) { objectUrl = URL.createObjectURL(blob); el.audio.src = objectUrl; }
   el.play.disabled = !clip.playable;
-  el.clipKind.textContent = clip.kind === 'example' ? 'Example recording' : clip.kind === 'live' ? 'Live session' : 'Your recording';
+  el.clipKind.textContent = clip.kind === 'example' ? 'Example recording' : clip.kind === 'live' ? 'Live session' : clip.kind === 'saved' ? 'Saved recording' : 'Your recording';
   el.clipName.textContent = clip.name;
   el.clock.textContent = clip.kind === 'live' ? '0:00' : fmt(clip.duration);
   drawSonogram(clip);
@@ -622,7 +650,8 @@ function loadBuffer(arrayBuffer, name, kind, blob) {
     if (pcm.length < SR / 2) throw new Error('too-short');
     showClip({
       kind: kind, name: name, pcm: pcm, duration: pcm.length / SR, windows: [], total: 0,
-      analysed: false, useGeo: kind !== 'example', playable: true, showUnlikely: false, truncated: truncated
+      analysed: false, useGeo: kind !== 'example', playable: true, showUnlikely: false, truncated: truncated,
+      blob: kind === 'example' ? null : blob
     }, blob);
     exampleGeo();
     analyse();
@@ -974,6 +1003,7 @@ function render() {
   el.asidePlace.hidden = true; el.asideBg.hidden = true;
   el.confOut.textContent = Math.round(state.minConf * 100) + '%';
   $('results').hidden = !clip;
+  keepRow();
   if (!clip) return;
   var agg = aggregate(clip), count = agg.list.length;
   var what = clip.kind === 'live' ? 'this session' : clip.kind === 'example' ? 'the example' : 'this recording';
@@ -1092,18 +1122,25 @@ function startLive() {
 
     var live = state.live = {
       stream: stream, actx: actx, analyser: analyser, ring: new Float32Array(WIN), pos: 0, total: 0,
-      busy: false, lastRun: 0, timer: null, freq: new Uint8Array(analyser.frequencyBinCount), lastCol: 0
+      busy: false, lastRun: 0, timer: null, freq: new Uint8Array(analyser.frequencyBinCount), lastCol: 0,
+      keep: [], kept: 0, keeping: true
     };
     var ratio = actx.sampleRate / SR;
     function push(chunk) {
       var n = ratio === 1 ? chunk.length : Math.floor(chunk.length / ratio);
+      var held = live.keeping ? new Int16Array(n) : null;
       for (var i = 0; i < n; i++) {
         var v;
         if (ratio === 1) v = chunk[i];
         else { var x = i * ratio, a = Math.floor(x), f = x - a; v = chunk[a] * (1 - f) + (chunk[a + 1] !== undefined ? chunk[a + 1] : chunk[a]) * f; }
         live.ring[live.pos] = v; live.pos = (live.pos + 1) % WIN;
+        if (held) held[i] = v > 1 ? 32767 : v < -1 ? -32768 : Math.round(v * 32767);
       }
       live.total += n;
+      if (held) {
+        live.keep.push(held); live.kept += n;
+        if (live.kept > KEEP_SEC * SR) { live.keeping = false; live.keep = []; live.kept = 0; }   // too long to hold in memory
+      }
     }
     function fallback() {
       var sp = actx.createScriptProcessor(4096, 1, 1);
@@ -1191,12 +1228,164 @@ function stopLive() {
   el.live.classList.remove('stop');
   setStatus('ok', 'Ready');
   setHint(defaultHint());
-  if (state.clip && state.clip.kind === 'live') {
-    state.clip.analysed = true;
-    el.clipName.textContent = 'Session ended after ' + fmt(state.clip.duration);
+  var clip = state.clip;
+  if (clip && clip.kind === 'live') {
+    clip.analysed = true;
+    clip.name = 'Live session, ' + stamp(new Date());
+    el.clipName.textContent = clip.name;
+    if (live.keeping && live.kept >= SR) {
+      // Turn the held sound into a playable recording so passages can be replayed and the session saved.
+      var all = new Int16Array(live.kept), off = 0;
+      live.keep.forEach(function (c) { all.set(c, off); off += c.length; });
+      var pcm = new Float32Array(all.length);
+      for (var i = 0; i < all.length; i++) pcm[i] = all[i] / 32768;
+      clip.pcm = pcm; clip.duration = pcm.length / SR; clip.playable = true; clip.blob = wavBlob(all);
+      if (objectUrl) { try { URL.revokeObjectURL(objectUrl); } catch (e) {} }
+      objectUrl = URL.createObjectURL(clip.blob); el.audio.src = objectUrl;
+      el.play.disabled = false;
+      el.clock.textContent = fmt(clip.duration);
+      drawSonogram(clip);
+    }
+    live.keep = [];
+    drawAxes(clip);
     render();
   }
 }
+
+/* ================= saving ================= */
+function stamp(d) {
+  try { return d.toLocaleDateString('en-GB', { day: 'numeric', month: 'short' }) + ', ' + d.toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' }); }
+  catch (e) { return d.toISOString().slice(0, 16).replace('T', ' '); }
+}
+function wavBlob(int16) {
+  var head = new DataView(new ArrayBuffer(44)), n = int16.length * 2;
+  function str(o, t) { for (var i = 0; i < t.length; i++) head.setUint8(o + i, t.charCodeAt(i)); }
+  str(0, 'RIFF'); head.setUint32(4, 36 + n, true); str(8, 'WAVE'); str(12, 'fmt ');
+  head.setUint32(16, 16, true); head.setUint16(20, 1, true); head.setUint16(22, 1, true);
+  head.setUint32(24, SR, true); head.setUint32(28, SR * 2, true); head.setUint16(32, 2, true); head.setUint16(34, 16, true);
+  str(36, 'data'); head.setUint32(40, n, true);
+  return new Blob([head.buffer, int16.buffer], { type: 'audio/wav' });
+}
+var dbReady = null;
+function db() {
+  if (dbReady) return dbReady;
+  dbReady = new Promise(function (res, rej) {
+    var req;
+    try { req = indexedDB.open('birdsong-id', 1); } catch (e) { rej(e); return; }
+    req.onupgradeneeded = function () {
+      req.result.createObjectStore('recordings', { keyPath: 'id' });   // details and results
+      req.result.createObjectStore('audio');                           // the sound itself, by the same id
+    };
+    req.onsuccess = function () { res(req.result); };
+    req.onerror = function () { rej(req.error); };
+  });
+  dbReady.catch(function () { dbReady = null; });
+  return dbReady;
+}
+function tx(stores, mode, work) {
+  return db().then(function (d) {
+    return new Promise(function (res, rej) {
+      var t = d.transaction(stores, mode), out;
+      t.oncomplete = function () { res(out); };
+      t.onerror = t.onabort = function () { rej(t.error || new Error('storage failed')); };
+      out = work(t);
+    });
+  });
+}
+function listSaved() {
+  var req;
+  return tx(['recordings'], 'readonly', function (t) { req = t.objectStore('recordings').getAll(); return null; })
+    .then(function () { return (req.result || []).sort(function (a, b) { return b.id - a.id; }); });
+}
+function saveClip() {
+  var clip = state.clip;
+  if (!clip || clip.savedId || clip.kind === 'example' || !clip.analysed) return;
+  var id = Date.now(), top = aggregate(clip).list.slice(0, 3).map(function (s) { return s.lab.common; });
+  var rec = { id: id, name: clip.name, when: new Date().toISOString(), duration: clip.duration, place: state.place.label,
+    windows: clip.windows, total: clip.total, hasAudio: !!clip.blob, top: top };
+  $('save').disabled = true;
+  tx(['recordings', 'audio'], 'readwrite', function (t) {
+    t.objectStore('recordings').put(rec);
+    if (clip.blob) t.objectStore('audio').put(clip.blob, id);
+  }).then(function () {
+    clip.savedId = id;
+    try { if (navigator.storage && navigator.storage.persist) navigator.storage.persist(); } catch (e) {}
+    keepRow(); renderSaved(true);
+  }).catch(function () {
+    $('save').disabled = false;
+    $('keepNote').textContent = 'Saving failed. This device may be out of storage space.';
+  });
+}
+function keepRow() {
+  var clip = state.clip, box = $('keep');
+  var show = !!clip && clip.kind !== 'example' && clip.analysed && !clip.failed && !state.live && !!window.indexedDB;
+  box.hidden = !show;
+  if (!show) return;
+  var saved = !!clip.savedId;
+  $('save').disabled = saved;
+  $('save').textContent = saved ? 'Saved' : 'Save this recording';
+  $('keepNote').textContent = saved ? 'Kept on this device, under Saved recordings.'
+    : clip.blob ? 'Not saved yet. It is discarded when you load another or close the app.'
+    : 'Too long to keep the sound. Saving keeps the list of birds only.';
+}
+function openSaved(rec) {
+  if (state.live) stopLive();
+  var audio;
+  tx(['audio'], 'readonly', function (t) { audio = t.objectStore('audio').get(rec.id); return null; }).then(function () {
+    var blob = audio.result || null;
+    var base = { kind: 'saved', name: rec.name, windows: rec.windows || [], total: rec.total || 0, analysed: true, started: true,
+      useGeo: true, showUnlikely: false, savedId: rec.id, blob: blob };
+    if (!blob) {
+      base.pcm = null; base.duration = rec.duration; base.playable = false;
+      showClip(base, null); return;
+    }
+    return blob.arrayBuffer().then(decode).then(function (pcm) {
+      base.pcm = pcm; base.duration = pcm.length / SR; base.playable = true;
+      showClip(base, blob);
+    });
+  }).then(function () {
+    setHint(defaultHint());
+    try { el.stage.scrollIntoView({ block: 'start', behavior: 'smooth' }); } catch (e) {}
+  }).catch(function () { setHint('That saved recording could not be opened.', true); });
+}
+function removeSaved(id) {
+  return tx(['recordings', 'audio'], 'readwrite', function (t) {
+    t.objectStore('recordings').delete(id); t.objectStore('audio').delete(id);
+  }).then(function () {
+    if (state.clip && state.clip.savedId === id) { state.clip.savedId = null; keepRow(); }
+    renderSaved();
+  });
+}
+function renderSaved(openBox) {
+  var box = $('savedBox'), ul = $('savedList');
+  if (!window.indexedDB) return;
+  listSaved().then(function (list) {
+    box.hidden = !list.length;
+    $('savedCount').textContent = list.length ? '(' + list.length + ')' : '';
+    if (openBox) box.open = true;
+    ul.textContent = '';
+    list.forEach(function (rec) {
+      var li = node('li'), open = node('button', 'open'), del = node('button', 'del', 'Delete');
+      open.type = 'button'; del.type = 'button';
+      open.appendChild(node('b', null, rec.name));
+      var bits = [fmt(rec.duration)];
+      if (rec.top && rec.top.length) bits.push(rec.top.join(', '));
+      if (!rec.hasAudio) bits.push('no sound');
+      open.appendChild(node('small', null, bits.join(' · ')));
+      open.addEventListener('click', function () { openSaved(rec); });
+      del.addEventListener('click', function () {
+        if (!del.classList.contains('sure')) {
+          del.classList.add('sure'); del.textContent = 'Really delete?';
+          setTimeout(function () { del.classList.remove('sure'); del.textContent = 'Delete'; }, 4000);
+          return;
+        }
+        removeSaved(rec.id);
+      });
+      li.appendChild(open); li.appendChild(del); ul.appendChild(li);
+    });
+  }).catch(function () { box.hidden = true; });
+}
+$('save').addEventListener('click', saveClip);
 
 /* ================= wiring ================= */
 el.file.addEventListener('change', function () { openFile(el.file.files[0]); el.file.value = ''; });
@@ -1228,7 +1417,7 @@ window.addEventListener('resize', function () {
   resizeTimer = setTimeout(function () {
     if (el.sono.clientWidth === lastWidth) return;
     lastWidth = el.sono.clientWidth;
-    if (state.clip && state.clip.kind !== 'live') drawSonogram(state.clip);
+    if (state.clip && state.clip.pcm) drawSonogram(state.clip);
   }, 200);
 });
 
@@ -1242,6 +1431,7 @@ function start() {
   el.conf.value = Math.round(state.minConf * 100);
   if (state.place.key === 'mine' && !canLocate) state.place = { key: 'city', name: 'London', label: 'London, England, UK', lat: 51.51, lon: -0.13 };
   el.place.value = state.place.label;
+  renderSaved();
   if (canMic) { el.live.hidden = false; el.live.disabled = true; }
   placeNote();
   setHint(defaultHint());
